@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4
+
+- Quick start: the expectation line after the 5-round example says "up to N
+  committed small improvements" again (both languages) — it had drifted to
+  "up to 3" when the example was added, but each round lands at most one
+  improvement, so N rounds yield at most N (0.2.1 already said "up to N").
+- `.gitignore` drops `build/`, `__pycache__/` and `*.pyc` — template leftovers
+  from the initial commit; this is a pure-JS skill repo with no Python files
+  and no build step.
+
 ## 0.2.3
 
 - README 双语的 DSH 版本要求补上上界，改为 `>=0.2.1-rc.2 <0.3.0`，与

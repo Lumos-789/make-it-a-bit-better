@@ -68,11 +68,11 @@ dsh plugin add make-it-a-bit-better
 
 > 对 /path/to/repo 跑 5 轮 make it a bit better，focus 在结账流程
 
-预期：每轮一条账本记录，最多 3 个已提交的小改进——说「最多」是因为连续两轮风暴贫瘠会自停（账本留一行带日期的 `stalled`），检查红了修不好就整轮回滚（落一条 `failed, reverted`，零带伤提交）。commit 数少于 N 是循环在诚实，不是坏了。只有风暴产出超格想法时才会出现 icebox。
+预期：每轮一条账本记录，最多 N 个已提交的小改进——说「最多」是因为连续两轮风暴贫瘠会自停（账本留一行带日期的 `stalled`），检查红了修不好就整轮回滚（落一条 `failed, reverted`，零带伤提交）。commit 数少于 N 是循环在诚实，不是坏了。只有风暴产出超格想法时才会出现 icebox。
 
 ## 版本历史
 
-**0.2.3** — DSH 版本要求补上上界（`>=0.2.1-rc.2 <0.3.0`），与 `engines.dsh` 同口径。完整历史见 [CHANGELOG.md](CHANGELOG.md)。
+**0.2.4** — 快速开始预期改回「最多 N 个已提交的小改进」；删除 `.gitignore` 模板残留。完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可
 

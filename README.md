@@ -68,11 +68,11 @@ Or with the steering wheel: point it at a repo, ask for N rounds, spotlight one 
 
 > Run 5 rounds of make it a bit better on /path/to/repo, focusing on the checkout flow
 
-Expect: a ledger row per round and up to 3 committed small improvements — *up to*, because the loop self-stops after two consecutive thin brainstorms (the ledger gets a dated `stalled` line) and a red check it can't fix is reverted (a `failed, reverted` row, nothing shipped). Fewer commits than N is the loop being honest, not broken. An icebox appears only when the brainstorm produced ideas too big for one round.
+Expect: a ledger row per round and up to N committed small improvements — *up to*, because the loop self-stops after two consecutive thin brainstorms (the ledger gets a dated `stalled` line) and a red check it can't fix is reverted (a `failed, reverted` row, nothing shipped). Fewer commits than N is the loop being honest, not broken. An icebox appears only when the brainstorm produced ideas too big for one round.
 
 ## What's new
 
-**0.2.3** — the DSH version requirement now carries its upper bound (`>=0.2.1-rc.2 <0.3.0`), matching `engines.dsh`. Full history: [CHANGELOG.md](CHANGELOG.md).
+**0.2.4** — quick-start expectation corrected back to "up to N committed small improvements"; `.gitignore` template leftovers dropped. Full history: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
