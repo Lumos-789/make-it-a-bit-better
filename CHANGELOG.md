@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- README 双语的 DSH 版本要求补上上界，改为 `>=0.2.1-rc.2 <0.3.0`，与
+  `package.json` 的 `engines.dsh` 同口径：原文「0.2.1-rc.2 or newer / 或更新」
+  漏了 `<0.3.0` 上限，DSH 0.3.x 用户按文档以为兼容，实际会被安装闸挡下。
+
 ## 0.2.2
 
 - The repo gate now requires `target` to be the repository root: a directory

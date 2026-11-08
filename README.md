@@ -46,7 +46,7 @@ An ad-hoc prompt can produce a change; it can't produce this loop's three struct
 
 ## Install
 
-**DSH** — this repo is a DSH bundle: one package mounts the `make-it-a-bit-better` skill (pure skill — no MCP server, no runtime dependencies). Requires DSH `0.2.1-rc.2` or newer.
+**DSH** — this repo is a DSH bundle: one package mounts the `make-it-a-bit-better` skill (pure skill — no MCP server, no runtime dependencies). Requires DSH `>=0.2.1-rc.2 <0.3.0`.
 
 ```bash
 # From a checkout
@@ -72,7 +72,7 @@ Expect: a ledger row per round and up to 3 committed small improvements — *up 
 
 ## What's new
 
-**0.2.2** — the repo gate now requires `target` to be the repository root. Full history: [CHANGELOG.md](CHANGELOG.md).
+**0.2.3** — the DSH version requirement now carries its upper bound (`>=0.2.1-rc.2 <0.3.0`), matching `engines.dsh`. Full history: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

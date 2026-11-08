@@ -46,7 +46,7 @@
 
 ## 安装
 
-**DSH**——本仓即 DSH bundle：一个包挂载 `make-it-a-bit-better` 技能（纯技能——无 MCP server、无运行时依赖）。需要 DSH `0.2.1-rc.2` 或更新。
+**DSH**——本仓即 DSH bundle：一个包挂载 `make-it-a-bit-better` 技能（纯技能——无 MCP server、无运行时依赖）。需要 DSH `>=0.2.1-rc.2 <0.3.0`。
 
 ```bash
 # 从 checkout 安装
@@ -72,7 +72,7 @@ dsh plugin add make-it-a-bit-better
 
 ## 版本历史
 
-**0.2.2** — 仓库闸要求 `target` 就是仓库根。完整历史见 [CHANGELOG.md](CHANGELOG.md)。
+**0.2.3** — DSH 版本要求补上上界（`>=0.2.1-rc.2 <0.3.0`），与 `engines.dsh` 同口径。完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可
 
