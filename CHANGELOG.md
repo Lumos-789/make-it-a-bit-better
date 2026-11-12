@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.5
+
+- SKILL Trial section: the 2-round suggested prompt now expects "up to two"
+  committed improvements with a ledger row per round and notes that a
+  self-stop or a reverted round yields fewer — the fixed "two improvements and
+  a ledger with 2 entries" was a promise the protocol itself can break (two
+  consecutive thin brainstorms stop the run with no round row), and it had
+  missed 0.2.4's "up to N" calibration of the README quick start.
+
 ## 0.2.4
 
 - Quick start: the expectation line after the 5-round example says "up to N

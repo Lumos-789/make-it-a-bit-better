@@ -72,7 +72,7 @@ Expect: a ledger row per round and up to N committed small improvements — *up 
 
 ## What's new
 
-**0.2.4** — quick-start expectation corrected back to "up to N committed small improvements"; `.gitignore` template leftovers dropped. Full history: [CHANGELOG.md](CHANGELOG.md).
+**0.2.5** — Trial expectation aligned to "up to two committed improvements" (self-stop or a reverted round yields fewer). Full history: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

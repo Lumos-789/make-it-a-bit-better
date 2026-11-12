@@ -114,4 +114,4 @@ Free-form candidates that fit no seed are welcome — seeds steer coverage, they
 
 ## Trial
 
-Suggested first prompt: *对 /path/to/repo 跑 2 轮 make it a bit better*, or in English *run 2 rounds of make it a bit better on /path/to/repo* — expect two brainstormed, small, verified, committed improvements and a ledger with 2 entries.
+Suggested first prompt: *对 /path/to/repo 跑 2 轮 make it a bit better*, or in English *run 2 rounds of make it a bit better on /path/to/repo* — expect up to two brainstormed, small, verified, committed improvements and a ledger row per round (self-stop or a reverted round yields fewer).

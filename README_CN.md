@@ -72,7 +72,7 @@ dsh plugin add make-it-a-bit-better
 
 ## 版本历史
 
-**0.2.4** — 快速开始预期改回「最多 N 个已提交的小改进」；删除 `.gitignore` 模板残留。完整历史见 [CHANGELOG.md](CHANGELOG.md)。
+**0.2.5** — Trial 预期对齐「最多两个已提交的小改进」（自停或失败回滚会更少）。完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可
 
