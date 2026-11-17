@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6
+
+- New icon: 1-bit monochrome pixel hammer cracking a rough block into a
+  polished one. Part of the shared pixel family across the six plugins; no
+  code changes.
+
 ## 0.2.5
 
 - SKILL Trial section: the 2-round suggested prompt now expects "up to two"
