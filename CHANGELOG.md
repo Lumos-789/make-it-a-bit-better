@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.7
+
+- README bilingual news had stalled at 0.2.5: both languages now list 0.2.6
+  (the icon round) and this entry, keeping the README one-glance history in
+  step with this file.
+- The ledger section (both languages) states its boundary in one sentence:
+  dedup against old angles, stable `IB-N` ids and the `stalled` overwrite are
+  skill-text conventions with no script enforcing them.
+
 ## 0.2.6
 
 - New icon: 1-bit monochrome pixel hammer cracking a rough block into a
