@@ -72,9 +72,11 @@ Expect: a ledger row per round and up to N committed small improvements — *up 
 
 ## What's new
 
-**0.2.7** — README news (both languages) caught up through this entry, and the ledger section now states its boundary: dedup, `IB-N` ids and the `stalled` overwrite are skill-text conventions, not script-enforced.
+This section keeps the two most recent entries; the full history lives in [CHANGELOG.md](CHANGELOG.md).
 
-**0.2.6** — New icon: a 1-bit pixel hammer cracking a rough block into a polished one (shared pixel family across the six plugins); no code changes. Full history: [CHANGELOG.md](CHANGELOG.md).
+**0.2.8** — Docs only: the window line above is new — an older entry leaving this section is the window rolling, not a lost line (0.2.5 left it when 0.2.7 rolled the news forward, by design).
+
+**0.2.7** — README news (both languages) caught up through this entry, and the ledger section now states its boundary: dedup, `IB-N` ids and the `stalled` overwrite are skill-text conventions, not script-enforced.
 
 ## License
 
