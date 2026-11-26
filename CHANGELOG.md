@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.3.0
+
+Ledger 2.0. The bookkeeping had been text-only conventions; after 47 real
+rounds across five target repos every long-running ledger had drifted
+somewhere, and nothing checked.
+
+- **Backlog**: small candidates that were not picked get a ranked home (the
+  top 8; ids follow rank, `B-1` first) instead of being re-derived by every
+  brainstorm and squeezed into the one-line next-round hint. Lenses are
+  asked for net-new candidates only; carried entries are checked against
+  the product before they count. Cost is defined against the round cap: S
+  fits it, M and L go straight to the Icebox.
+- **Aging**: a backlog entry three or more rounds past its `since` is taken
+  this round (the best one; other aged ones are iced or dropped), and aged
+  entries are never dropped by the cap. One docs candidate had been
+  re-proposed and skipped six rounds running.
+- **Ledger validator** — `scripts/ledger.mjs check`, zero dependencies, run
+  before every round and after every ledger write. It enforces the format
+  (cell caps, section order, ids, seed dimensions, pool lenses, a 12 KB
+  budget with an `Archive` for old rows and range lines for old archives)
+  and what prose could not hold:
+  - commit integrity: a row's commit must still be reachable from a branch
+    (a dangling object counts as gone), cite its round by whole number, and
+    contain the listed files (non-ASCII paths included); a
+    round commit without a row is reported on any branch, and a round whose
+    commit was rewritten is pointed at its new hash. A `failed, reverted`
+    row must cite a real `mabb #N: revert` commit. Publishing had squashed
+    three repos' histories and left 44 of 44 ledger commit references
+    unreachable, silently.
+  - a `lost` row is a record, not proof: when its change is gone from the
+    tree as well, the check says so and the angle returns to the Backlog,
+    so a real rough edge is never blocked as "already done".
+  - ledger privacy: the ledger must be ignored or tracked before the first
+    commit can sweep it in.
+  - icebox lifecycle: `[lands IB-n]` requires the entry gone; `[slices IB-n]`
+    requires a `— remainder after #k` entry at the end of the line. An idea
+    may be sliced more than once and its remainder landed later; a partial
+    landing no longer deletes the rest of the idea.
+- **Legacy ledgers** (no v2 marker) exit 3 with the conversion spelled out
+  and one line per row saying what its commit became (`lost`, `v1 <hash>`
+  or keep); they are converted at Ground, before any round work, and the
+  old file is kept as `ledger.v1.md`.
+- **Gates moved and narrowed**:
+  - the ledger-ignore rule appends `.agents/mabb/` — not the whole
+    `.agents/`, which silently ignored the shared skills a target repo kept
+    there — and commits that line on its own as `mabb: ignore the ledger`,
+    so a failed round's revert cannot undo it. A `.gitignore` carrying
+    someone else's change is never touched (`.git/info/exclude` instead); a
+    ledger the team already tracks is left alone and committed per round as
+    `mabb #N: ledger`.
+  - working-tree gate: other people's uncommitted changes are never staged
+    or edited; a check that was already red at the baseline is not blamed
+    on (or reverted for) the round.
+  - "team repo" has explicit criteria, including repo instructions that
+    reserve main for merges.
+- **no-git mode** (opt-in, by name): a non-git directory or a single file
+  can be polished; `backup` and `fail` keep one backup and the before/after
+  copies of a failed round instead of commits. The file list is declared
+  once per round, symlinks are refused, and `fail` checks everything before
+  it restores anything.
+- **Skill text**: capped by characters (16,000) and line length (400)
+  instead of by lines — the line count had stayed at 117 while lines grew to
+  764 characters. Long bullets split; the ledger's limits are stated in the
+  text, not only in the validator. The `speed` dimension seed is now
+  `speed (felt and real)`: its comma broke the comma-separated list of
+  dimensions touched.
+- **Brainstorm**: lenses are drawn at random from those the previous round
+  did not use; a lens that cannot return three candidates may be swapped;
+  widening uses 3 unused lenses; a thin brainstorm's lenses are recorded at
+  once so the retry never redraws them; an in-session fallback brainstorm is
+  noted in the round report.
+- **Trigger word** `mabb` added to the skill description.
+- **README** is a summary again: the seven protocol steps went from 459
+  words to about 235 that defer to `SKILL.md` (stated: where the two
+  differ, the skill text wins).
+- **Tests** — `npm test`, 69 of them: 26 on the ledger format, 29 on the
+  helper (20 `check`, 9 `backup`/`fail`), 14 contract tests over versions,
+  vocabulary, the ledger template, report fields and the bilingual mirror.
+  This repo had none while five of its previous seven releases were drift
+  fixes.
+- **Codex manifest** (`.codex-plugin/plugin.json`); `engines.node >=18.13`.
+
 ## 0.2.8
 
 - Docs only: the README news section (both languages) now states its window

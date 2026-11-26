@@ -10,53 +10,66 @@ A skill plugin that runs an autonomous product-polish loop. Every round opens a 
 
 An ad-hoc prompt can produce a change; it can't produce this loop's three structural guarantees:
 
-- **A fresh brainstorm every round** — 3 forced perspectives regenerate candidates outside the last round's frame, deduped against the ledger. An ad-hoc prompt re-cooks whatever the model already said.
+- **A fresh brainstorm every round** — 3 forced perspectives look for what earlier rounds missed, deduped against the ledger. An ad-hoc prompt re-cooks whatever the model already said.
 - **One small, verified change** — ≤3 files / ≈100 lines, a real check must pass, and a red check is reverted rather than shipped. An ad-hoc prompt optimizes for looking done.
-- **Memory across rounds** — the ledger records dimensions touched and parks oversized ideas in the icebox, so round 17 doesn't repeat round 3. An ad-hoc prompt restarts from zero every time.
+- **Memory across rounds, and a checker on it** — a ledger remembers what landed and what is still worth doing, and a bundled validator keeps it honest. An ad-hoc prompt restarts from zero every time.
 
 ## Inputs
 
 | input | default | what it does |
 |-------|---------|--------------|
-| `target` | current working directory | repo path to polish. Must be the root of a git repository: a non-git target, or one nested inside another repo, is rejected before any work starts. |
+| `target` | current working directory | repo to polish, at its repository root. A non-git target, or one nested inside another repo, is rejected before any work starts. |
 | `rounds N` | 1 | how many rounds to run ("N rounds" or "keep going"). With N given, all N run without asking; after two consecutive thin brainstorms the loop stops itself early. |
-| `focus` | none | a feature/path to spotlight (e.g. a just-shipped feature). Shapes generation in every lens and ranks in-focus candidates first — not just where the round grounds. |
+| `focus` | none | a feature/path to spotlight (e.g. a just-shipped feature). Shapes generation in every lens and ranks in-focus candidates first. |
+| `no-git` | off | lets the target be a non-git directory or a single file. Off unless you ask for it by name; rounds are then backed up instead of committed. |
 
 ## What a round looks like
 
-1. **Ground** — read the product, recent commits and the ledger; dimensions never touched get priority. A non-git target is rejected up front, before any work is done. A repo with no README/docs grounds on entry-point code + tree instead — and says so in the round report, never improvising a product summary.
-2. **Brainstorm (mandatory)** — 3 fresh subagents, each wearing a different lens (first-time user, picky daily user, maintainer-in-six-months, auditor, automation caller, …), each returning candidate angles; deduped against the ledger so nothing gets re-cooked. Without a subagent tool it falls back to three in-session, lens-forced passes. A run with `focus` spotlights that area in every lens's grounding. Still thin after widening the lenses? A good icebox idea that slices into the round cap gets promoted instead of letting the run stop early.
-3. **Select one** — felt-impact × freshness ÷ cost, capped at ≤3 files / ≈100 lines per round. Bigger ideas → icebox. With `focus`, in-focus candidates rank first.
+1. **Ground** — read the product, the recent commits and the ledger; settle whatever the ledger check reports before touching anything.
+2. **Brainstorm** — three fresh subagents, one lens each, return only net-new candidates; what earlier rounds found but did not pick waits in the ledger's backlog.
+3. **Select one** — felt-impact × freshness ÷ cost, capped at ≤3 files / ≈100 lines per round. A backlog entry passed over for three rounds is settled, never left to starve.
 4. **Implement** — target-repo conventions, complete changes only, no TODO/mock leftovers.
-5. **Verify** — the repo's own tests / build / lint / smoke; honest "verification pending" if the toolchain is missing; a repo with no verification surface at all gets a minimal manual smoke of the changed path (real command + observed output as evidence), or an honest `verification pending (no runnable surface)` when nothing can run; a red check gets fixed within the round cap or the round ships nothing: it is committed as `mabb #N: <angle>` and immediately reversed by a second `mabb #N: revert` commit (never discarded — the failed diff stays in history), logged as failed — never shipped unverified.
-6. **Record** — one commit per round (`mabb #N: <angle>`) plus a ledger entry (dimension, angle, who feels it, evidence). Before writing the ledger, its `.agents/` home is verified gitignored (`git check-ignore`; a missing rule is appended within the round), so agent working state never leaks into the commit.
-7. **Loop** — ask-to-continue by default, N rounds on request; stops itself after two consecutive thin brainstorms rather than forcing weak changes. Every round closes with the same six-field report (angle / who feels it / what changed / evidence / icebox additions / next-round hint; empty fields say `none`), so rounds and repos stay comparable. When a run ends — N done, declined, or self-stopped — a four-field run summary closes it (`rounds:` / `changes:` / `icebox added:` / `leftovers:`), so a 5-round batch ends with totals instead of trailing off. A self-stop also overwrites the ledger's next-round hint with a dated `stalled` line (why it went thin, what to widen next) — the stop survives the conversation, and a later session can tell a stalled run from a finished one.
+5. **Verify** — the repo's own tests / build / lint / smoke; a red check is fixed within the cap or the round ships nothing. Never claimed verified when it isn't.
+6. **Record** — one commit (`mabb #N: <angle>`) plus one ledger row, validated by the bundled checker.
+7. **Loop** — ask-to-continue by default, N rounds on request; stops itself after two consecutive thin brainstorms rather than forcing weak changes.
+
+The protocol itself — every gate, the ledger format, the failed-round path — lives in [`SKILL.md`](skills/make-it-a-bit-better/SKILL.md). This page is a summary; where the two differ, the skill text wins.
+
+Every round ends with the same six-field report — `angle:` / `who feels it:` / `what changed:` / `evidence:` / `icebox additions:` / `next-round hint:` — and every run with a four-field summary: `rounds:` / `changes:` / `icebox added:` / `leftovers:`. Empty fields say `none`.
 
 ## The ledger
 
-`.agents/mabb/ledger.md` in the target repo is the loop's memory. It prevents repeating old angles and carries a coverage view that keeps steering the brainstorm toward untouched dimensions. The icebox holds good-but-too-big ideas until you promote them to real projects — a round that lands one deletes its entry, so the icebox always lists what is still pending. Icebox entries carry short ids (`IB-1`, `IB-2`, …, stable once assigned), so reports, next-round hints and promotions cite an entry exactly instead of describing it. These mechanisms — dedup, `IB-N` ids, the `stalled` overwrite — live at the skill-text convention level; no script enforces them.
+`.agents/mabb/ledger.md` in the target repo is the loop's memory:
+
+- **Rows** — one per round: dimension, angle, commit, files, evidence, each a single short line. Old rows fold into an archive once the ledger passes its budget, so it stays a few kilobytes as rounds accumulate.
+- **Backlog** — good, small candidates that were not picked, ranked, at most eight (`B-1` is the top). The next brainstorm starts from them and asks its lenses only for what is new.
+- **Icebox** — good ideas too big for one round. An entry leaves only once the whole idea has landed; a partial landing rewrites it into what remains.
+- **Check, don't trust** — `scripts/ledger.mjs check` runs at the start of every round and again after each ledger write. It validates the format and ids, and reports a row whose commit the repository no longer holds instead of letting a rewritten history break the trail silently.
 
 ## Side effects (disclosed for review)
 
-- **Model calls**: each round spawns 3 short-lived brainstorm subagents (falls back to three in-session passes when the client has no subagent tool) — N rounds means ≈3N such calls.
-- **Files**: writes the improvement itself in the target repo, plus the local ledger under `<target>/.agents/mabb/`.
-- **Git**: one local commit per round in the target repo (exactly two when a round fails: the round's commit, then its revert — the failed diff stays in history, nothing ships unverified). Shared/team repos get a branch proposal first — never a direct main commit. **Never pushes** to any remote unless you explicitly say push.
+- **Model calls**: each round spawns 3 short-lived brainstorm subagents (three in-session passes when the client has no subagent tool) — N rounds means ≈3N such calls.
+- **Files**: writes the improvement itself in the target repo, plus the local ledger under `<target>/.agents/mabb/`. No-git mode also keeps one backup there, and before/after copies of a failed round.
+- **Git**: one local commit per round in the target repo (exactly two when a round fails: the round's commit, then its revert — the failed diff stays in history, nothing ships unverified). Other people's uncommitted changes are never staged. Shared/team repos get a branch proposal first. **Never pushes** to any remote unless you explicitly say push.
+- **Ledger privacy**: when the ledger is not ignored yet, one line — `.agents/mabb/`, never the whole `.agents/` — is added to the repo's `.gitignore` and committed on its own as `mabb: ignore the ledger` (written to `.git/info/exclude` instead when `.gitignore` carries someone else's change). A ledger the team already tracks gets one more small commit per round (`mabb #N: ledger`).
 - **Network**: none beyond the model API.
-- **Context**: the skill text is loaded whole by the executor every round, so it carries a soft cap (150 lines) — growth past the cap pays for itself by distilling existing lines, keeping rounds loadable for small-context agents.
+- **Runtime**: Node 18.13 or newer for the bundled checker (zero dependencies); the loop stops before any work when it cannot run.
+- **Context**: the skill text is capped at 16,000 characters, with body lines of 400 or fewer, by a contract test, keeping rounds loadable for small-context agents.
 
 ## Install
 
-**DSH** — this repo is a DSH bundle: one package mounts the `make-it-a-bit-better` skill (pure skill — no MCP server, no runtime dependencies). Requires DSH `>=0.2.1-rc.2 <0.3.0`.
-
 ```bash
-# From a checkout
-dsh plugin add /path/to/make-it-a-bit-better
+# DeepSeek Harness
+dsh plugin add /path/to/make-it-a-bit-better   # or: dsh plugin add make-it-a-bit-better
 
-# Once published
-dsh plugin add make-it-a-bit-better
+# ZCode
+zcode plugins install make-it-a-bit-better@<marketplace>
+
+# Codex
+codex plugin add make-it-a-bit-better@<marketplace>
 ```
 
-**ZCode** — the same repo doubles as a ZCode plugin (`.zcode-plugin/plugin.json` + `skills/`): install it from any marketplace that lists it — for a local tryout, a dev marketplace pointing at a checkout works.
+The DSH form requires DSH `>=0.2.1-rc.2 <0.3.0`.
 
 ## Quick start
 
@@ -68,15 +81,15 @@ Or with the steering wheel: point it at a repo, ask for N rounds, spotlight one 
 
 > Run 5 rounds of make it a bit better on /path/to/repo, focusing on the checkout flow
 
-Expect: a ledger row per round and up to N committed small improvements — *up to*, because the loop self-stops after two consecutive thin brainstorms (the ledger gets a dated `stalled` line) and a red check it can't fix is reverted (a `failed, reverted` row, nothing shipped). Fewer commits than N is the loop being honest, not broken. An icebox appears only when the brainstorm produced ideas too big for one round.
+Expect: a ledger row per round and up to N committed small improvements — *up to*, because the loop self-stops after two consecutive thin brainstorms and a red check it can't fix is reverted. Fewer commits than N is the loop being honest, not broken.
 
 ## What's new
 
 This section keeps the two most recent entries; the full history lives in [CHANGELOG.md](CHANGELOG.md).
 
-**0.2.8** — Docs only: the window line above is new — an older entry leaving this section is the window rolling, not a lost line (0.2.5 left it when 0.2.7 rolled the news forward, by design).
+**0.3.0** — The ledger grows a backlog (good small candidates get a ranked home and can no longer starve) and a checker that validates it every round, including whether each row's commit still exists. Gates tightened: other people's uncommitted changes are never staged, a shared `.agents/` is no longer ignored wholesale, a pre-existing red check is not blamed on the round. Plus an opt-in no-git mode, the `mabb` trigger word, tests, and a leaner README.
 
-**0.2.7** — README news (both languages) caught up through this entry, and the ledger section now states its boundary: dedup, `IB-N` ids and the `stalled` overwrite are skill-text conventions, not script-enforced.
+**0.2.8** — Docs only: the window line above is new — an older entry leaving this section is the window rolling, not a lost line (0.2.5 left it when 0.2.7 rolled the news forward, by design).
 
 ## License
 

@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const CLI = fileURLToPath(new URL("../scripts/ledger.mjs", import.meta.url));
+
+function run(...args) {
+  const result = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  assert.equal(result.error, undefined, `helper crashed: ${result.error}`);
+  return { code: result.status, out: result.stdout, err: result.stderr };
+}
+
+function scratch(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), "mabb-nogit-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+const read = (file) => readFileSync(file, "utf8");
+const write = (file, text) => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+};
+const backup = (target, round, ...files) => run("backup", "--target", target, "--round", String(round), "--", ...files);
+const fail = (target, round) => run("fail", "--target", target, "--round", String(round));
+const state = (dir, ...parts) => path.join(dir, ".agents", "mabb", ...parts);
+
+test("backup and fail: originals are restored, new files removed, before/after kept, empty folders pruned", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "edit.txt"), "before\n");
+  const backed = backup(dir, 1, "edit.txt", "deep/new/again.txt");
+  assert.equal(backed.code, 0, backed.err);
+  assert.match(backed.out, /backup: round 1 — edit\.txt, deep\/new\/again\.txt \(new\)/);
+  write(path.join(dir, "edit.txt"), "after\n");
+  write(path.join(dir, "deep", "new", "again.txt"), "created\n");
+  const failed = fail(dir, 1);
+  assert.equal(failed.code, 0, failed.err);
+  assert.match(failed.out, /fail: round 1 reverted — before\/after copies kept in \.agents\/mabb\/failed\/1\//);
+  assert.equal(read(path.join(dir, "edit.txt")), "before\n");
+  assert.equal(existsSync(path.join(dir, "deep")), false);
+  const kept = state(dir, "failed", "1");
+  assert.equal(read(path.join(kept, "before", "edit.txt")), "before\n");
+  assert.equal(read(path.join(kept, "after", "edit.txt")), "after\n");
+  assert.equal(read(path.join(kept, "after", "deep", "new", "again.txt")), "created\n");
+  assert.equal(existsSync(path.join(kept, "before", "deep")), false);
+  assert.equal(existsSync(state(dir, "backup")), false);
+});
+
+test("backup and fail: a deleted original comes back", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "gone.txt"), "still here\n");
+  assert.equal(backup(dir, 3, "gone.txt").code, 0);
+  rmSync(path.join(dir, "gone.txt"));
+  assert.equal(fail(dir, 3).code, 0);
+  assert.equal(read(path.join(dir, "gone.txt")), "still here\n");
+  assert.equal(existsSync(state(dir, "failed", "3", "after")), false);
+});
+
+test("backup and fail work on a single-file target", (t) => {
+  const dir = scratch(t);
+  const file = path.join(dir, "AGENTS.md");
+  write(file, "# entry\n");
+  assert.equal(backup(file, 1, "AGENTS.md").code, 0);
+  write(file, "# entry\n\nchanged\n");
+  assert.equal(fail(file, 1).code, 0);
+  assert.equal(read(file), "# entry\n");
+});
+
+test("backup: the files of a round are declared once", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "a.txt"), "a\n");
+  write(path.join(dir, "b.txt"), "b\n");
+  write(path.join(dir, "c.txt"), "c\n");
+  const manifest = state(dir, "backup", "manifest.json");
+  assert.equal(backup(dir, 1, "a.txt").code, 0);
+  write(path.join(dir, "a.txt"), "edited in round 1\n");
+  const again = backup(dir, 1, "a.txt");
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual(JSON.parse(read(manifest)), { round: 1, files: [{ path: "a.txt", existed: true }] });
+  assert.equal(read(state(dir, "backup", "files", "a.txt")), "a\n");
+  const late = backup(dir, 1, "a.txt", "b.txt", "c.txt");
+  assert.equal(late.code, 2);
+  assert.match(late.err, /ledger: backup: round 1 already declared its files — b\.txt, c\.txt came later\. Run `fail --round 1` to undo this attempt, then start the round over listing every file up front/);
+  assert.equal(backup(dir, 2, "b.txt").code, 0);
+  assert.deepEqual(JSON.parse(read(manifest)), { round: 2, files: [{ path: "b.txt", existed: true }] });
+});
+
+test("backup: a backup left by an aborted run is never merged, and fail undoes that run", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "a.txt"), "original\n");
+  assert.equal(backup(dir, 1, "a.txt").code, 0);
+  write(path.join(dir, "a.txt"), "half-done edit from the aborted run\n");
+  write(path.join(dir, "late.txt"), "new\n");
+  const fresh = backup(dir, 1, "a.txt", "late.txt");
+  assert.equal(fresh.code, 2);
+  assert.match(fresh.err, /round 1 already declared its files — late\.txt came later/);
+  assert.equal(fail(dir, 1).code, 0);
+  assert.equal(read(path.join(dir, "a.txt")), "original\n");
+  assert.equal(read(state(dir, "failed", "1", "after", "a.txt")), "half-done edit from the aborted run\n");
+  assert.equal(backup(dir, 1, "a.txt", "late.txt").code, 0);
+});
+
+test("backup: symlinks, folders and mabb's own state are refused; dotted names and other .agents files are not", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "real.txt"), "real\n");
+  write(path.join(dir, "notes", "..hidden"), "dot\n");
+  write(path.join(dir, ".agents", "mabb", "ledger.md"), "state\n");
+  write(path.join(dir, ".agents", "other.md"), "someone's shared skill\n");
+  symlinkSync(path.join(dir, "real.txt"), path.join(dir, "link.txt"));
+  const link = backup(dir, 1, "link.txt");
+  assert.equal(link.code, 2);
+  assert.match(link.err, /ledger: backup: link\.txt is a symlink — no-git mode does not back symlinks up; polish the real file instead/);
+  const own = backup(dir, 2, ".agents/mabb/ledger.md");
+  assert.equal(own.code, 2);
+  assert.match(own.err, /is mabb's own state, not a round's file/);
+  assert.equal(backup(dir, 3, ".AGENTS/MABB/ledger.md").code, 2);
+  mkdirSync(path.join(dir, "sub"));
+  const folder = backup(dir, 4, "sub");
+  assert.equal(folder.code, 2);
+  assert.match(folder.err, /ledger: backup: sub is not a regular file/);
+  const outside = path.join(dir, "..", `${path.basename(dir)}-outside.txt`);
+  write(outside, "x\n");
+  t.after(() => rmSync(outside, { force: true }));
+  const escape = backup(dir, 5, "../x.txt");
+  assert.equal(escape.code, 2);
+  assert.match(escape.err, /ledger: backup: \.\.\/x\.txt is not inside the target directory/);
+  assert.equal(backup(dir, 6, outside).code, 2);
+  assert.equal(backup(dir, 7, dir).code, 2);
+  const allowed = backup(dir, 8, "notes/..hidden", ".agents/other.md");
+  assert.equal(allowed.code, 0, allowed.err);
+});
+
+test("backup and fail: every mismatch fails loud", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "a.txt"), "a\n");
+  assert.equal(run("backup", "--target", dir, "--round", "1").code, 2);
+  assert.equal(backup(dir, 0, "a.txt").code, 2);
+  assert.equal(run("fail", "--target", dir, "--round", "1").code, 2);
+  const noBackup = run("fail", "--target", dir, "--round", "1");
+  assert.equal(noBackup.code, 2);
+  assert.match(noBackup.err, /ledger: no backup to fail — run backup before the round's first edit/);
+  assert.equal(backup(dir, 1, "a.txt").code, 0);
+  const wrongRound = fail(dir, 2);
+  assert.equal(wrongRound.code, 2);
+  assert.match(wrongRound.err, /ledger: the backup is for round 1, not 2/);
+  assert.equal(fail(dir, 1).code, 0);
+  const twice = fail(dir, 1);
+  assert.equal(twice.code, 2);
+  assert.match(twice.err, /no backup to fail/);
+});
+
+test("fail checks everything before it touches anything", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "a.txt"), "before\n");
+  assert.equal(backup(dir, 1, "a.txt", "new.txt").code, 0);
+  write(path.join(dir, "a.txt"), "after\n");
+  mkdirSync(path.join(dir, "new.txt"));
+  const folder = fail(dir, 1);
+  assert.equal(folder.code, 2);
+  assert.match(folder.err, /ledger: fail: new\.txt became a directory during round 1 — restore it by hand from .*backup\/files\/new\.txt/);
+  assert.equal(read(path.join(dir, "a.txt")), "after\n");
+  assert.equal(existsSync(state(dir, "failed", "1")), false);
+  assert.equal(existsSync(state(dir, "backup")), true);
+  rmSync(path.join(dir, "new.txt"), { recursive: true });
+  rmSync(path.join(dir, "a.txt"));
+  symlinkSync(state(dir, "backup", "files", "a.txt"), path.join(dir, "a.txt"));
+  const link = fail(dir, 1);
+  assert.equal(link.code, 2);
+  assert.match(link.err, /ledger: fail: a\.txt became a symlink during round 1 — restore it by hand from/);
+  assert.ok(lstatSync(path.join(dir, "a.txt")).isSymbolicLink());
+  rmSync(path.join(dir, "a.txt"));
+  write(path.join(dir, "a.txt"), "after\n");
+  assert.equal(fail(dir, 1).code, 0);
+});
+
+test("a malformed backup manifest is misuse, never a crash", (t) => {
+  const dir = scratch(t);
+  write(state(dir, "backup", "manifest.json"), JSON.stringify({ round: 1 }));
+  const result = backup(dir, 1, "a.txt");
+  assert.equal(result.code, 2);
+  assert.match(result.err, /ledger: backup manifest is malformed \(.*manifest\.json\) — remove \.agents\/mabb\/backup and back the round's files up again before editing/);
+  write(state(dir, "backup", "manifest.json"), "{not json");
+  const unreadable = backup(dir, 1, "a.txt");
+  assert.equal(unreadable.code, 2);
+  assert.match(unreadable.err, /ledger: backup manifest is unreadable/);
+});
