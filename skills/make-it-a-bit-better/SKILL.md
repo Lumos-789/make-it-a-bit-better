@@ -20,7 +20,7 @@ An incremental product-polish loop. Each round: **brainstorm → pick ONE small 
 
 ### 1. Ground
 
-- **Helper gate (before any write):** `<mabb-root>` is the directory holding this plugin's `package.json`, two levels above this `SKILL.md`. Run `node <mabb-root>/scripts/ledger.mjs check --target <target>` (no-git: add `--no-git`); it prints the next round number and everything wrong with the ledger.
+- **Helper gate (before any write):** `<mabb-root>` is the plugin directory two levels above this `SKILL.md`, the one that holds `scripts/`. Run `node <mabb-root>/scripts/ledger.mjs check --target <target>` (no-git: add `--no-git`); it prints the next round number and everything wrong with the ledger.
 - Exit 0 → go on. Exit 1 → repair what it lists (two repairs below, the rest in Record) and rerun until it passes. Exit 3 → a legacy ledger: convert it as `check` spells out, once the gates below have passed, keeping the old file as `ledger.v1.md`.
 - Anything else — no Node, no helper, exit 4 → stop before any work and report it; bookkeeping is never kept by hand.
 - **Repo gate (git mode):** `git -C <target> rev-parse --show-toplevel` must resolve to `<target>` itself (compare real paths — `/tmp` is `/private/tmp` on macOS). A target nested inside another repository fails: stop, report both paths, ask which repository.
