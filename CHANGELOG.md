@@ -55,7 +55,14 @@ and the ledger format are unchanged.
   following it produced a ledger the same `check` rejects (non-seed
   dimensions, cells over 80 characters). The line now states the caps it
   enforces, taken from the validator's own limits, how older rows fold
-  into `Archive`, and what a failed v1 row becomes.
+  into `Archive`, and what a failed v1 row becomes. It also says where
+  `files` come from: a v1 `change` cell is prose, so copying it into a
+  row that keeps its hash — the usual state of a repository whose history
+  was never rewritten — was rejected as `not in commit`. A row that keeps
+  its hash (`v1 <hash>` included) takes its files from that commit with
+  the command `check` itself uses, so a path outside ASCII comes out as
+  written; more than four files, or paths too long to fit, end in ` +N`.
+  A `lost` row keeps the old change text.
 - **A remainder marker survives archiving.** Folding a `[slices IB-n]`
   row into `Archive`, as the skill requires once over budget, made the
   checker reject the entry's `— remainder after #N` marker. A marker
@@ -64,12 +71,14 @@ and the ledger format are unchanged.
   by a later slice, is still reported.
 - **Tests** — `npm test`, 83 of them (was 69): 29 on the ledger format,
   38 on the helper (26 `check`, 12 `backup`/`fail`), 16 contract tests.
-  Each fix above carries a test that was red before it. Two enforced
-  rules that had no test of their own are covered as well — a
-  brainstorm that names more pool lenses than the cap allows, and a new
-  round's backup clearing the previous round's copies — and the contract
-  test reads the skill's cell caps from the checker's limits instead of
-  a typed copy of the numbers.
+  Each fix above carries a test that was red before it. The
+  legacy-conversion test converts rows whose commits are still in the
+  repository — kept as `v1 <hash>` too, with a path outside ASCII and a
+  five-file commit — and not only lost ones. Two enforced rules that had
+  no test of their own are covered as well — a brainstorm that names more
+  pool lenses than the cap allows, and a new round's backup clearing the
+  previous round's copies — and the contract test reads the skill's cell
+  caps from the checker's limits instead of a typed copy of the numbers.
 
 ## 0.3.0
 

@@ -351,15 +351,30 @@ test("check: a legacy ledger exits 3 and still names the next round", (t) => {
   assert.equal(result.code, 3);
   assert.match(result.out, /ledger: legacy format — convert it before any round work, once the repo gate and ledger privacy are settled; keep the old file as ledger\.v1\.md/);
   const how = /^  how: (.+)$/m.exec(result.out)?.[1] ?? "";
-  assert.match(how, new RegExp(`keep # and date; write every dimension as a seed name \\(other when none fits\\); cut angle and evidence to ${CAPS.angle} characters each; take files from the old change text \\(${CAPS.files} at most\\) — a row whose change cell says \`failed, reverted\` keeps those words in front of its angle and lists its revert commit's files instead \\(the old text once that commit is gone\\); keep the latest ${CAPS.fullRowsKept} rows as full rows and fold the older ones into Archive lines \\(the first section\\); rebuild Dimensions touched from the landed kept rows' seed names; an id-less icebox entry takes the next free IB-n, so it moves below the numbered ones \\(ideas up to ${CAPS.iceboxText} characters\\); keep only the latest Lenses used line, naming lenses as the pool does; a one-line next-round hint \\(${CAPS.nextRound} at most\\)`));
+  assert.match(how, new RegExp(`keep # and date; write every dimension as a seed name \\(other when none fits\\); cut angle and evidence to ${CAPS.angle} characters each; take files from the commit a row keeps \\(\`v1 <hash>\` included\\) with \`git -c core\\.quotePath=false show --name-only --format= <hash>\`, ${CAPS.files} characters at most \\(more than four files: list three, or fewer to fit, then \` \\+N\`; no comma before it: \`a, b, c \\+2\`\\), and from the old change text \\(${CAPS.files} at most\\) when the row becomes \`lost\` — a row whose change cell says \`failed, reverted\` keeps those words in front of its angle and lists its revert commit's files instead \\(the old text once that commit is gone\\); keep the latest ${CAPS.fullRowsKept} rows as full rows and fold the older ones into Archive lines \\(the first section\\); rebuild Dimensions touched from the landed kept rows' seed names; an id-less icebox entry takes the next free IB-n, so it moves below the numbered ones \\(ideas up to ${CAPS.iceboxText} characters\\); keep only the latest Lenses used line, naming lenses as the pool does; a one-line next-round hint \\(${CAPS.nextRound} at most\\)`));
   assert.match(result.out, /next round: 4/);
 });
 
 test("check: a legacy ledger converted the way exit 3 spells out passes", (t) => {
   const dir = repo(t);
-  commit(dir, "mabb #12: bad idea");
-  const revert = commit(dir, "mabb #12: revert");
   const long = (tag) => `${tag} the checkout so that someone on a phone in the middle of paying sees what went wrong and can continue`;
+  const roundCommit = (subject, files) => {
+    for (const file of files) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      appendFileSync(path.join(dir, file), `${subject}\n`);
+    }
+    git(dir, "add", "--", ...files);
+    git(dir, "commit", "-q", "-m", subject);
+    return short(git(dir, "rev-parse", "HEAD"));
+  };
+  const alive = new Map([
+    [5, roundCommit(`mabb #5: ${long("round 5: fix")}`, ["src/cart.js"])],
+    [10, roundCommit(`mabb #10: ${long("round 10: fix")}`, Array.from({ length: 5 }, (_, index) => `src/features/checkout-step-10/part-${index}.component.tsx`))],
+  ]);
+  commit(dir, "mabb #12: bad idea");
+  alive.set(12, short(commit(dir, "mabb #12: revert")));
+  alive.set(13, roundCommit("reworded before publication", ["src/summary.js"]));
+  alive.set(14, roundCommit(`mabb #14: ${long("round 14: fix")}`, ["docs/说明.md"]));
   const legacyRows = Array.from({ length: 14 }, (_, index) => {
     const n = index + 1;
     const failed = n === 12;
@@ -369,7 +384,7 @@ test("check: a legacy ledger converted the way exit 3 spells out passes", (t) =>
       dimension: ["error-messages", "microcopy", "velocity"][n % 3],
       angle: long(`round ${n}: fix`),
       files: failed ? "failed, reverted" : long(`change ${n}`),
-      commit: failed ? short(revert) : `abc${String(n).padStart(4, "0")}`,
+      commit: alive.get(n) ?? (n === 11 ? "none (non-git)" : `abc${String(n).padStart(4, "0")}`),
       evidence: long(`pytest ${n}`),
     };
   });
@@ -400,8 +415,36 @@ test("check: a legacy ledger converted the way exit 3 spells out passes", (t) =>
   const legacy = check(dir);
   assert.equal(legacy.code, 3, legacy.out);
   const how = /^  how: (.+)$/m.exec(legacy.out)?.[1] ?? "";
-  for (const phrase of ["80 characters", "seed name", `latest ${CAPS.fullRowsKept} rows`]) assert.ok(how.includes(phrase), how);
-  const commitCell = new Map([...legacy.out.matchAll(/^  - row #(\d+) commit (\S+): (.+)$/gm)].map(([, n, hash, state]) => [Number(n), state.includes("keep the hash") ? hash : "lost"]));
+  const phrases = ["80 characters", "seed name", `latest ${CAPS.fullRowsKept} rows`, "`v1 <hash>` included", "when the row becomes `lost`", "list three, or fewer to fit, then ` +N`", "`a, b, c +2`"];
+  for (const phrase of phrases) assert.ok(how.includes(phrase), how);
+  const command = /`(git [^`]*<hash>[^`]*)`/.exec(how)?.[1];
+  assert.ok(command, how);
+  const filesOfCommit = (cell) => {
+    const args = command.split(" ").slice(1).map((arg) => (arg === "<hash>" ? cell.replace(/^v1 /, "") : arg));
+    const paths = git(dir, ...args).split("\n");
+    let listed = paths.length > 4 ? 3 : paths.length;
+    const text = () => `${paths.slice(0, listed).join(", ")}${listed < paths.length ? ` +${paths.length - listed}` : ""}`;
+    while (text().length > CAPS.files) listed -= 1;
+    return text();
+  };
+  const commitCell = new Map(
+    [...legacy.out.matchAll(/^  - row #(\d+) commit (\S+): (.+)$/gm)].map(([, n, hash, state]) => [
+      Number(n),
+      state.includes("keep the hash") ? hash : state.includes("write `v1 ") ? `v1 ${hash}` : "lost",
+    ]),
+  );
+  assert.deepEqual(Object.fromEntries([...commitCell].filter(([n]) => n >= 5)), {
+    5: alive.get(5),
+    6: "lost",
+    7: "lost",
+    8: "lost",
+    9: "lost",
+    10: alive.get(10),
+    11: "lost",
+    12: alive.get(12),
+    13: `v1 ${alive.get(13)}`,
+    14: alive.get(14),
+  });
   const seedOf = { "error-messages": "error messages & failure paths", microcopy: "microcopy", velocity: "other" };
   const cut = (text, cap) => text.slice(0, cap);
   const kept = legacyRows.slice(-CAPS.fullRowsKept);
@@ -417,8 +460,9 @@ test("check: a legacy ledger converted the way exit 3 spells out passes", (t) =>
       ...kept.map((item) => {
         const failed = item.files === "failed, reverted";
         const angle = failed ? cut(`failed, reverted — ${item.angle}`, CAPS.angle) : cut(item.angle, CAPS.angle);
-        const files = failed ? git(dir, "show", "--name-only", "--format=", revert) : cut(item.files, CAPS.files);
-        return `| ${item.n} | ${item.date} | ${seedOf[item.dimension]} | ${angle} | ${commitCell.get(item.n)} | ${files} | ${cut(item.evidence, CAPS.evidence)} |`;
+        const cell = commitCell.get(item.n);
+        const files = cell === "lost" ? cut(item.files, CAPS.files) : filesOfCommit(cell);
+        return `| ${item.n} | ${item.date} | ${seedOf[item.dimension]} | ${angle} | ${cell} | ${files} | ${cut(item.evidence, CAPS.evidence)} |`;
       }),
       "",
       "## Archive",
