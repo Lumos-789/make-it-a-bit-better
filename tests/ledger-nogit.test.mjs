@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -87,6 +87,18 @@ test("backup: the files of a round are declared once", (t) => {
   assert.match(late.err, /ledger: backup: round 1 already declared its files — b\.txt, c\.txt came later\. Run `fail --round 1` to undo this attempt, then start the round over listing every file up front/);
   assert.equal(backup(dir, 2, "b.txt").code, 0);
   assert.deepEqual(JSON.parse(read(manifest)), { round: 2, files: [{ path: "b.txt", existed: true }] });
+});
+
+test("backup: a new round's backup replaces the previous round's down to its last copy", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "a.txt"), "a\n");
+  write(path.join(dir, "deep", "nested.txt"), "nested\n");
+  write(path.join(dir, "b.txt"), "b\n");
+  assert.equal(backup(dir, 1, "a.txt", "deep/nested.txt").code, 0);
+  assert.deepEqual(readdirSync(state(dir, "backup", "files")).sort(), ["a.txt", "deep"]);
+  const next = backup(dir, 2, "b.txt");
+  assert.equal(next.code, 0, next.err);
+  assert.deepEqual(readdirSync(state(dir, "backup", "files")).sort(), ["b.txt"]);
 });
 
 test("backup: a backup left by an aborted run is never merged, and fail undoes that run", (t) => {

@@ -115,7 +115,8 @@ test("the caps the README states are the caps the skill and the checker enforce"
   assert.ok(skill.includes(`at ${CAPS.iceboxEntries} entries`));
   assert.ok(skill.includes(`latest ${CAPS.fullRowsKept} full rows`));
   assert.ok(skill.includes(`${BUDGET_BYTES.toLocaleString("en-US")} bytes`));
-  assert.ok(skill.includes("angle and evidence ≤ 80 characters, files ≤ 120"));
+  assert.equal(CAPS.evidence, CAPS.angle, "the skill states one cap for angle and evidence");
+  assert.ok(skill.includes(`angle and evidence ≤ ${CAPS.angle} characters, files ≤ ${CAPS.files}`));
   assert.ok(skill.includes(`backlog ideas ≤ ${CAPS.backlogText}, icebox ideas ≤ ${CAPS.iceboxText}`));
   assert.ok(skill.includes(`the next-round line ≤ ${CAPS.nextRound}`));
   assert.ok(skill.includes(`at most ${CAPS.maxLenses}`));

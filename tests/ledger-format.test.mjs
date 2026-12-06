@@ -310,6 +310,23 @@ test("Lenses used is one line naming at least three pool lenses", () => {
   clean(ledger({ lenses: "- #2: first-time user, auditor, accessibility user" }));
 });
 
+test("Lenses used takes at most the cap's worth of pool lenses", () => {
+  const pool = [
+    "first-time user",
+    "picky daily user",
+    "maintainer in six months",
+    "competitor migrant",
+    "constrained user",
+    "auditor",
+    "accessibility user",
+    "automation/script caller",
+  ];
+  assert.ok(pool.length > CAPS.maxLenses, "the fixture pool must be wider than the cap");
+  const brainstorm = (count) => validateLedger(ledger({ lenses: `- #1: ${pool.slice(0, count).join(", ")}` }), { ...VOCAB, lenses: pool });
+  assert.deepEqual(brainstorm(CAPS.maxLenses).findings, []);
+  assert.deepEqual(brainstorm(CAPS.maxLenses + 1).findings, [`Lenses used: at most ${CAPS.maxLenses} lenses`]);
+});
+
 test("sections are known, unique and ordered", () => {
   const moved = ledger({ backlog: ["- none"] }).replace("## Backlog (ranked; keep the top 8)\n- none\n\n", "").replace("## Lenses used", "## Backlog\n- none\n\n## Lenses used");
   only(moved, /sections out of order — expected Backlog → Dimensions touched → Next round → Lenses used/);

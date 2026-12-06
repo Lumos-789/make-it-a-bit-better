@@ -62,9 +62,14 @@ and the ledger format are unchanged.
   whose round is archived and that no full row slices anymore is
   accepted; one pointing at a round that does not exist, or left behind
   by a later slice, is still reported.
-- **Tests** — `npm test`, 81 of them (was 69): 28 on the ledger format,
-  37 on the helper (26 `check`, 11 `backup`/`fail`), 16 contract tests.
-  Each fix above carries a test that was red before it.
+- **Tests** — `npm test`, 83 of them (was 69): 29 on the ledger format,
+  38 on the helper (26 `check`, 12 `backup`/`fail`), 16 contract tests.
+  Each fix above carries a test that was red before it. Two enforced
+  rules that had no test of their own are covered as well — a
+  brainstorm that names more pool lenses than the cap allows, and a new
+  round's backup clearing the previous round's copies — and the contract
+  test reads the skill's cell caps from the checker's limits instead of
+  a typed copy of the numbers.
 
 ## 0.3.0
 
