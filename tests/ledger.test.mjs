@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { CAPS } from "../scripts/ledger-format.mjs";
 
 const CLI = fileURLToPath(new URL("../scripts/ledger.mjs", import.meta.url));
 const MARKER = "<!-- mabb-ledger v2 -->";
@@ -49,6 +50,24 @@ function commit(dir, subject, body = "", file = "a.txt") {
   git(dir, "add", "--", file);
   git(dir, "commit", "-q", "-m", subject, ...(body ? ["-m", body] : []));
   return git(dir, "rev-parse", "HEAD");
+}
+
+function bigRepo(t, fillers) {
+  const dir = scratch(t);
+  const who = "author mabb test <t@example.com> 1700000000 +0000\ncommitter mabb test <t@example.com> 1700000000 +0000\n";
+  const subject = "mabb #1: first angle";
+  let stream = `reset refs/heads/main\ncommit refs/heads/main\nmark :1\n${who}data ${subject.length}\n${subject}\nM 100644 inline a.txt\ndata 4\none\n`;
+  for (let index = 2; index <= fillers + 1; index += 1) {
+    const filler = `filler ${index}`;
+    stream += `commit refs/heads/main\nmark :${index}\n${who}data ${filler.length}\n${filler}\nfrom :${index - 1}\n`;
+  }
+  git(dir, "init", "-q");
+  git(dir, "config", "user.email", "t@example.com");
+  git(dir, "config", "user.name", "mabb test");
+  const imported = spawnSync("git", ["-c", "commit.gpgsign=false", "-C", dir, "fast-import", "--quiet"], { input: stream, encoding: "utf8" });
+  assert.equal(imported.status, 0, imported.stderr);
+  writeFileSync(path.join(dir, ".gitignore"), ".agents/mabb/\n");
+  return { dir, first: git(dir, "rev-list", "--max-parents=0", "--all") };
 }
 
 function ledgerPath(dir) {
@@ -106,6 +125,26 @@ test("check: a commit the repository no longer holds is reported, and so is a ro
   const wrongLost = check(dir);
   assert.equal(wrongLost.code, 1);
   assert.match(wrongLost.out, new RegExp(`row #1 says \`lost\` but round #1 is in this repository: ${short(hash)} "mabb #1: first angle" — put its hash back`));
+});
+
+test("check: a repository with more history than one default buffer of hashes still passes", (t) => {
+  const { dir, first } = bigRepo(t, 26000);
+  assert.ok(Number(git(dir, "rev-list", "--all", "--count")) >= 26000);
+  writeLedger(dir, ledgerText([row(1, short(first))]));
+  const result = check(dir);
+  assert.equal(result.code, 0, result.err || result.out);
+  assert.match(result.out, /ledger: PASS — next round 2 \(1 full row\)/);
+});
+
+test("check: an unexpected error is one line on stderr and exit 4, never a crash", { skip: process.platform === "win32" ? "needs POSIX file modes" : process.getuid?.() === 0 ? "root reads a mode-000 file anyway" : false }, (t) => {
+  const dir = repo(t);
+  writeLedger(dir, ledgerText([row(1, "lost")]));
+  chmodSync(ledgerPath(dir), 0o000);
+  const result = check(dir);
+  assert.equal(result.code, 4);
+  assert.equal(result.out, "");
+  assert.match(result.err, /^ledger: internal error — EACCES: permission denied, open /);
+  assert.equal(result.err.trim().split("\n").length, 1);
 });
 
 test("check: a commit that still exists but sits on no branch counts as gone", (t) => {
@@ -193,6 +232,61 @@ test("check: a failed round must sit behind two commits and cite the revert", (t
   assert.equal(ok.code, 0, ok.out);
 });
 
+test("check: a reverted round is only recorded as failed, reverted", (t) => {
+  const dir = repo(t);
+  const attempt = commit(dir, "mabb #1: add tooltip");
+  const revert = commit(dir, "mabb #1: revert");
+  const finding = new RegExp(`row #1: round #1 was reverted \\(${short(revert)} "mabb #1: revert"\\) but the row does not say "failed, reverted" — a reverted round never landed: write the angle as \`failed, reverted — <angle>\` and cite the revert commit`);
+  for (const [cell, angle] of [
+    [short(attempt), "add tooltip"],
+    [short(revert), "add tooltip"],
+    [short(revert), "Failed, reverted — add tooltip"],
+    [short(attempt), "failed & reverted — add tooltip"],
+  ]) {
+    writeLedger(dir, ledgerText([row(1, cell, { angle })]));
+    const result = check(dir);
+    assert.equal(result.code, 1, `${angle} / ${cell}: ${result.out}`);
+    assert.ok(finding.test(result.out), result.out);
+  }
+  writeLedger(dir, ledgerText([row(1, revert, { angle: "failed, reverted — add tooltip" })]));
+  assert.equal(check(dir).code, 0, check(dir).out);
+});
+
+test("check: a failed row whose revert was rewritten is pointed at the new revert", (t) => {
+  const dir = repo(t);
+  commit(dir, "mabb #1: bad idea");
+  commit(dir, "mabb #1: revert");
+  const stale = git(dir, "rev-parse", "HEAD");
+  git(dir, "commit", "-q", "--amend", "-m", "mabb #1: revert", "-m", "still red");
+  const current = git(dir, "rev-parse", "HEAD");
+  const failed = { angle: "failed, reverted — bad idea", evidence: "node --test 0/1" };
+  writeLedger(dir, ledgerText([row(1, short(stale), failed)]));
+  const moved = check(dir);
+  assert.equal(moved.code, 1);
+  assert.match(moved.out, new RegExp(`row #1: commit ${short(stale)} is gone \\(history rewritten\\) but round #1 now lives at ${short(current)} "mabb #1: revert" — update the cell to that hash`));
+  writeLedger(dir, ledgerText([row(1, short(current), failed)]));
+  assert.equal(check(dir).code, 0, check(dir).out);
+});
+
+test("check: a rewritten round is still found when a tracked ledger moved with it", (t) => {
+  const dir = repo(t, { ignoreLedger: false });
+  const base = git(dir, "rev-parse", "HEAD");
+  commit(dir, "mabb #1: first angle");
+  const attempt = git(dir, "rev-parse", "HEAD");
+  writeLedger(dir, ledgerText([row(1, short(attempt))]));
+  git(dir, "add", "-f", "--", ".agents/mabb/ledger.md");
+  git(dir, "commit", "-q", "-m", "mabb #1: ledger");
+  const ledgerCommit = git(dir, "rev-parse", "HEAD");
+  git(dir, "switch", "-q", "-c", "rewrite", base);
+  commit(dir, "new base", "", "b.txt");
+  git(dir, "cherry-pick", attempt, ledgerCommit);
+  const moved = git(dir, "rev-parse", "HEAD~1");
+  git(dir, "branch", "-D", "main");
+  const result = check(dir);
+  assert.equal(result.code, 1);
+  assert.match(result.out, new RegExp(`row #1: commit ${short(attempt)} is gone \\(history rewritten\\) but round #1 now lives at ${short(moved)} "mabb #1: first angle" — update the cell to that hash`));
+});
+
 test("check: round commits are recognised with or without a conventional prefix", (t) => {
   const dir = repo(t);
   const prefixed = commit(dir, "fix(wa): mabb #1 total line counts failures");
@@ -256,8 +350,97 @@ test("check: a legacy ledger exits 3 and still names the next round", (t) => {
   const result = check(dir);
   assert.equal(result.code, 3);
   assert.match(result.out, /ledger: legacy format — convert it before any round work, once the repo gate and ledger privacy are settled; keep the old file as ledger\.v1\.md/);
-  assert.match(result.out, /  how: keep #, date, dimension, angle and evidence; take files from the old change text; an id-less icebox entry takes the next free IB-n; keep only the latest Lenses used line; a one-line next-round hint/);
+  const how = /^  how: (.+)$/m.exec(result.out)?.[1] ?? "";
+  assert.match(how, new RegExp(`keep # and date; write every dimension as a seed name \\(other when none fits\\); cut angle and evidence to ${CAPS.angle} characters each; take files from the old change text \\(${CAPS.files} at most\\) — a row whose change cell says \`failed, reverted\` keeps those words in front of its angle and lists its revert commit's files instead \\(the old text once that commit is gone\\); keep the latest ${CAPS.fullRowsKept} rows as full rows and fold the older ones into Archive lines \\(the first section\\); rebuild Dimensions touched from the landed kept rows' seed names; an id-less icebox entry takes the next free IB-n, so it moves below the numbered ones \\(ideas up to ${CAPS.iceboxText} characters\\); keep only the latest Lenses used line, naming lenses as the pool does; a one-line next-round hint \\(${CAPS.nextRound} at most\\)`));
   assert.match(result.out, /next round: 4/);
+});
+
+test("check: a legacy ledger converted the way exit 3 spells out passes", (t) => {
+  const dir = repo(t);
+  commit(dir, "mabb #12: bad idea");
+  const revert = commit(dir, "mabb #12: revert");
+  const long = (tag) => `${tag} the checkout so that someone on a phone in the middle of paying sees what went wrong and can continue`;
+  const legacyRows = Array.from({ length: 14 }, (_, index) => {
+    const n = index + 1;
+    const failed = n === 12;
+    return {
+      n,
+      date: `2026-11-${String((n % 28) + 1).padStart(2, "0")}`,
+      dimension: ["error-messages", "microcopy", "velocity"][n % 3],
+      angle: long(`round ${n}: fix`),
+      files: failed ? "failed, reverted" : long(`change ${n}`),
+      commit: failed ? short(revert) : `abc${String(n).padStart(4, "0")}`,
+      evidence: long(`pytest ${n}`),
+    };
+  });
+  writeLedger(
+    dir,
+    [
+      "# mabb ledger — demo",
+      "",
+      "| # | date | dimension | angle | who feels it | change | commit | evidence |",
+      "|---|------|-----------|-------|--------------|--------|--------|----------|",
+      ...legacyRows.map((item) => `| ${[item.n, item.date, item.dimension, item.angle, "daily users", item.files, item.commit, item.evidence].join(" | ")} |`),
+      "",
+      "## Dimensions touched",
+      "- error-messages, microcopy — steer toward untouched ones",
+      "",
+      "## Next round",
+      "- steer toward speed",
+      "",
+      "## Icebox (good, too big for one round)",
+      "- (velocity) a board flip re-renders everything — it feels slow — M",
+      "",
+      "## Lenses used",
+      "- #1: first-time-user, auditor",
+      "- #14: picky daily user, maintainer in six months, auditor",
+      "",
+    ].join("\n"),
+  );
+  const legacy = check(dir);
+  assert.equal(legacy.code, 3, legacy.out);
+  const how = /^  how: (.+)$/m.exec(legacy.out)?.[1] ?? "";
+  for (const phrase of ["80 characters", "seed name", `latest ${CAPS.fullRowsKept} rows`]) assert.ok(how.includes(phrase), how);
+  const commitCell = new Map([...legacy.out.matchAll(/^  - row #(\d+) commit (\S+): (.+)$/gm)].map(([, n, hash, state]) => [Number(n), state.includes("keep the hash") ? hash : "lost"]));
+  const seedOf = { "error-messages": "error messages & failure paths", microcopy: "microcopy", velocity: "other" };
+  const cut = (text, cap) => text.slice(0, cap);
+  const kept = legacyRows.slice(-CAPS.fullRowsKept);
+  const older = legacyRows.slice(0, -CAPS.fullRowsKept);
+  writeLedger(
+    dir,
+    [
+      MARKER,
+      "# mabb ledger — demo",
+      "",
+      HEAD,
+      SEP,
+      ...kept.map((item) => {
+        const failed = item.files === "failed, reverted";
+        const angle = failed ? cut(`failed, reverted — ${item.angle}`, CAPS.angle) : cut(item.angle, CAPS.angle);
+        const files = failed ? git(dir, "show", "--name-only", "--format=", revert) : cut(item.files, CAPS.files);
+        return `| ${item.n} | ${item.date} | ${seedOf[item.dimension]} | ${angle} | ${commitCell.get(item.n)} | ${files} | ${cut(item.evidence, CAPS.evidence)} |`;
+      }),
+      "",
+      "## Archive",
+      ...older.map((item) => `- #${item.n} ${item.date} ${seedOf[item.dimension]}: ${cut(item.angle, 40)}`),
+      "",
+      "## Dimensions touched",
+      `- ${[...new Set(kept.filter((item) => item.files !== "failed, reverted").map((item) => seedOf[item.dimension]))].join(", ")}`,
+      "",
+      "## Next round",
+      "- steer toward speed",
+      "",
+      "## Icebox (too big for one round)",
+      "- IB-1 (other) a board flip re-renders everything — it feels slow — M",
+      "",
+      "## Lenses used",
+      "- #14: picky daily user, maintainer in six months, auditor",
+      "",
+    ].join("\n"),
+  );
+  const converted = check(dir);
+  assert.equal(converted.code, 0, converted.out);
+  assert.match(converted.out, /ledger: PASS — next round 15 \(10 full rows, 4 archived\)/);
 });
 
 test("check: a legacy ledger lists what each row's commit became", (t) => {

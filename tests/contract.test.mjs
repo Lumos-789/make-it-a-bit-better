@@ -88,6 +88,11 @@ test("the DSH bound and the Node floor are stated the same way in both READMEs",
   assert.match(pkg.engines.node, /^>=18\.13/);
 });
 
+test("the team-repo decision comes before the first commit the protocol can make", () => {
+  inOrder(skill, ["- **Repo gate (git mode):**", "- **Team repo**", "Read the product:", "- **Ledger privacy (git mode):**"]);
+  assert.ok(skill.includes("commit that line alone at once as `mabb: ignore the ledger` (team repo: only once its branch is confirmed);"));
+});
+
 test("the round report and run summary keep their fixed shape", () => {
   inOrder(skill, ROUND_REPORT);
   inOrder(skill, RUN_SUMMARY);
@@ -188,6 +193,10 @@ test("the README stays a summary of the protocol, not a second copy", () => {
     }
     assert.match(round.lines.join("\n"), /\]\(skills\/[^)]+SKILL\.md\)/);
   }
+});
+
+test("the repository pins LF line endings, so no autocrlf setting delivers a CRLF skill", () => {
+  assert.match(read(".gitattributes"), /^\* text=auto eol=lf$/m);
 });
 
 test("the package ships the helper and lists only files that exist", () => {

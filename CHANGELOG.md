@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.4.0
+
+Checker and protocol fixes from a review of 0.3.0. One check got stricter
+(a reverted round recorded as landed) and one more lenient (a remainder
+marker on an archived slice); three crashes are gone. The exit-code set
+and the ledger format are unchanged.
+
+- **No crash on large repositories.** Git output was read into Node's
+  default 1 MiB buffer. From 25,576 commits on, `rev-list --all`
+  overflowed it — and so did a single commit touching about 20,000 long
+  paths — and `check` died with a raw `spawnSync git ENOBUFS` stack, an
+  empty stdout and exit 1, the code that means "findings to repair". Git
+  output now has a 256 MiB ceiling.
+- **Unexpected errors are one line and exit 4.** Any uncaught exception
+  in the helper (an unreadable ledger, an oversized `Archive` range) is
+  reported as `ledger: internal error — <message>` with exit 4, the
+  "gate (stop)" code the skill already treats as stop, instead of a
+  stack trace and exit 1.
+- **Skill text checked out with CRLF line endings.** With
+  `core.autocrlf=true` the checkout delivered a CRLF `SKILL.md` and the
+  checker could not read its vocabulary (`0 dimension seeds, 0 lenses`)
+  on every run. The vocabulary is read after normalising line endings,
+  and a `.gitattributes` (`* text=auto eol=lf`) keeps every checkout LF.
+- **A reverted round recorded as landed is a finding.** `check` only
+  verified the revert commit once the angle already said
+  `failed, reverted`; a row citing a round that has an `mabb #N: revert`
+  commit passed in any other spelling. It is now reported, with the
+  angle to write and the commit to cite.
+- **After a history rewrite, the hint names the right commit.** The
+  "now lives at" hint dropped revert commits even for a failed row,
+  which must cite the revert, and counted `mabb #N: ledger` commits as
+  the round — a team tracking its ledger was told to write `lost`, then
+  told to put the hash back. A failed row is pointed at the new revert
+  commit; any other row at the round commit that is neither a revert nor
+  a ledger commit.
+- **no-git: a round can fail more than once.** `fail` refused whenever
+  `.agents/mabb/failed/N/` existed, so a round reopened after a late
+  file was refused could not be failed again and its red changes stayed
+  in the tree; a restore that stopped on an error could not be rerun
+  either. Each attempt keeps its copies in the first free directory
+  (`failed/N`, `failed/N-2`, …) and never overwrites an earlier one; on a
+  rerun a file that is already back to its original gets no "after"
+  copy. A new file that turned into a folder or a symlink is told to be
+  deleted by hand — it never had a backup copy to restore from.
+- **Skill order: the team-repo rule comes before the first commit.** It
+  used to sit after "Ledger privacy", whose ignore-line commit is the
+  first commit a run can make, so a team repository got
+  `mabb: ignore the ledger` on main before "never commit to main" was
+  decided. The rule now sits with the repo gate, and that commit says it
+  waits for the confirmed branch in a team repo.
+- **Legacy-ledger conversion guidance matches the checker.** The exit 3
+  `how:` line said to keep dimension, angle and evidence as written;
+  following it produced a ledger the same `check` rejects (non-seed
+  dimensions, cells over 80 characters). The line now states the caps it
+  enforces, taken from the validator's own limits, how older rows fold
+  into `Archive`, and what a failed v1 row becomes.
+- **A remainder marker survives archiving.** Folding a `[slices IB-n]`
+  row into `Archive`, as the skill requires once over budget, made the
+  checker reject the entry's `— remainder after #N` marker. A marker
+  whose round is archived and that no full row slices anymore is
+  accepted; one pointing at a round that does not exist, or left behind
+  by a later slice, is still reported.
+- **Tests** — `npm test`, 81 of them (was 69): 28 on the ledger format,
+  37 on the helper (26 `check`, 11 `backup`/`fail`), 16 contract tests.
+  Each fix above carries a test that was red before it.
+
 ## 0.3.0
 
 Ledger 2.0. The bookkeeping had been text-only conventions; after 47 real

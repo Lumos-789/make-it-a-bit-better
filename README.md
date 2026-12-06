@@ -87,9 +87,9 @@ Expect: a ledger row per round and up to N committed small improvements — *up 
 
 This section keeps the two most recent entries; the full history lives in [CHANGELOG.md](CHANGELOG.md).
 
-**0.3.0** — The ledger grows a backlog (good small candidates get a ranked home and can no longer starve) and a checker that validates it every round, including whether each row's commit still exists. Gates tightened: other people's uncommitted changes are never staged, a shared `.agents/` is no longer ignored wholesale, a pre-existing red check is not blamed on the round. Plus an opt-in no-git mode, the `mabb` trigger word, tests, and a leaner README.
+**0.4.0** — Checker fixes from a review: it no longer crashes on repositories with tens of thousands of commits, and reports an unexpected error as exit 4 instead of a stack trace; a reverted round can no longer be recorded as landed, and after a history rewrite the hint names the right commit. Skill text works from a CRLF checkout, no-git mode can fail the same round twice, the team-repo rule now comes before the first commit, and the legacy-ledger conversion guidance matches what the checker enforces.
 
-**0.2.8** — Docs only: the window line above is new — an older entry leaving this section is the window rolling, not a lost line (0.2.5 left it when 0.2.7 rolled the news forward, by design).
+**0.3.0** — The ledger grows a backlog (good small candidates get a ranked home and can no longer starve) and a checker that validates it every round, including whether each row's commit still exists. Gates tightened: other people's uncommitted changes are never staged, a shared `.agents/` is no longer ignored wholesale, a pre-existing red check is not blamed on the round. Plus an opt-in no-git mode, the `mabb` trigger word, tests, and a leaner README.
 
 ## License
 

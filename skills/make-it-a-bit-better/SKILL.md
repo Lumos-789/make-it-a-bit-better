@@ -25,6 +25,7 @@ An incremental product-polish loop. Each round: **brainstorm → pick ONE small 
 - Anything else — no Node, no helper, exit 4 → stop before any work and report it; bookkeeping is never kept by hand.
 - **Repo gate (git mode):** `git -C <target> rev-parse --show-toplevel` must resolve to `<target>` itself (compare real paths — `/tmp` is `/private/tmp` on macOS). A target nested inside another repository fails: stop, report both paths, ask which repository.
 - A non-git target without the user's explicit no-git request fails the same way; never `git init` on the user's behalf or drift to a nearby directory that does have `.git`.
+- **Team repo** = two or more authors in the last 50 commits, a `CODEOWNERS`, a `CONTRIBUTING.md`, or repo instructions that reserve main for merges. There: propose a branch and get the user's confirmation before the first commit; never commit to main directly. Anywhere else, commit on the current branch.
 - Read the product: README/docs entry, `git log --oneline -15`, a quick tree. With `focus`, ground mainly on that area.
 - No README/docs at all (scripts, small tools)? Ground on the entry-point code plus the directory tree and say so in the round report — an improvised summary is fabrication, not grounding.
 - Read the ledger at `<target>/.agents/mabb/ledger.md` (no-git: in the target file's directory). Its `Backlog`, `Icebox`, `Dimensions touched` and `Next round` steer this round; dimensions never touched get brainstorm priority.
@@ -33,12 +34,11 @@ An incremental product-polish loop. Each round: **brainstorm → pick ONE small 
   - a round commit with no row → an earlier run stopped before recording: rebuild the row from that commit (angle from its subject, files from its diff, who feels it + evidence from its body).
 - **Ledger privacy (git mode):** `git -C <target> check-ignore -q .agents/mabb/ledger.md` exits 0 → nothing to do. Otherwise:
   - tracked (`git -C <target> ls-files --error-unmatch .agents/mabb/ledger.md` exits 0) → the team shares it on purpose (say so once); leave the setup and commit each ledger update on its own as `mabb #N: ledger`;
-  - neither → append `.agents/mabb/` to the target's `.gitignore` — never the whole `.agents/`, repos may share skills there — and commit that line alone at once as `mabb: ignore the ledger`; it is not one of the round's files;
+  - neither → append `.agents/mabb/` to the target's `.gitignore` — never the whole `.agents/`, repos may share skills there — and commit that line alone at once as `mabb: ignore the ledger` (team repo: only once its branch is confirmed); it is not one of the round's files;
   - a `.gitignore` carrying someone else's change is never touched: write the line to `.git/info/exclude` instead (nothing to commit).
 - **Working tree (git mode):** list every uncommitted change that is not yours (`git status --porcelain`; the ledger under `.agents/mabb/` is yours). Never stage or edit those files. Stage the round's own files by explicit path — never with `-A`, whatever the repo's convention.
 - **Not eligible:** a candidate that needs one of those files, or a decision only the owner can make — name the latter on the `next-round hint:` line.
 - **Baseline:** the previous round's verification result. On a round that is first in its run, or that finds the tree changed underneath, run the repo's verification surface once now and remember the result.
-- **Team repo** = two or more authors in the last 50 commits, a `CODEOWNERS`, a `CONTRIBUTING.md`, or repo instructions that reserve main for merges. There: propose a branch and get the user's confirmation before the first commit; never commit to main directly. Anywhere else, commit on the current branch.
 
 ### 2. Brainstorm (mandatory — never skip, never thin)
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { BUDGET_BYTES, CAPS, MARKER, parseSkillVocab, validateLedger } from "../scripts/ledger-format.mjs";
 
@@ -258,6 +259,18 @@ test("an icebox entry leaves only when the whole idea landed", () => {
   only(ledger({ icebox: remainder(9) }), /IB-1: "remainder after #9" — there is no round #9/);
 });
 
+test("a slice that was folded into Archive leaves its remainder marker valid", () => {
+  const idea = "a board flip re-renders everything";
+  const entry = (k) => [`- IB-1 (speed) ${idea} — M — remainder after #${k}`];
+  const ten = Array.from({ length: 10 }, (_, index) => row(index + 3));
+  const archive = ["- #1 2026-11-03 speed: board flip slice", "- #2 2026-11-03 microcopy"];
+  const lenses = "- #13: auditor, accessibility user, automation/script caller";
+  clean(ledger({ rows: ten, archive, icebox: entry(1), lenses }));
+  only(ledger({ rows: ten, archive, icebox: entry(40), lenses }), /IB-1: "remainder after #40" — there is no round #40/);
+  const again = row(12, { angle: "board flip diff [slices IB-1]" });
+  only(ledger({ rows: [...ten.slice(0, 9), again], archive, icebox: entry(1), lenses }), /IB-1: marked "remainder after #1" but the latest slice of it landed in row #12/);
+});
+
 test("an idea may be sliced again, and its remainder may land later", () => {
   const idea = "a README section with worked examples";
   const entry = (k) => [`- IB-1 (docs & examples) ${idea} — M${k ? ` — remainder after #${k}` : ""}`];
@@ -324,4 +337,14 @@ test("the lens pool and dimension seeds are read out of the skill text", () => {
     lenses: ["first-time user", "picky daily user", "maintainer in six months", "competitor migrant", "constrained user", "auditor"],
   });
   assert.throws(() => parseSkillVocab("# nothing here\n"), /SKILL.md vocabulary unreadable: 0 dimension seeds, 0 lenses/);
+});
+
+test("a skill text with CRLF line endings still yields its vocabulary", () => {
+  const skill = readFileSync(new URL("../skills/make-it-a-bit-better/SKILL.md", import.meta.url), "utf8");
+  const expected = parseSkillVocab(skill);
+  const crlf = skill.replace(/\n/g, "\r\n");
+  assert.equal(crlf.split("\n").length - crlf.split("\r\n").length, 0);
+  assert.deepEqual(parseSkillVocab(crlf), expected);
+  assert.equal(expected.seeds.length, 16);
+  assert.equal(expected.lenses.length, 8);
 });

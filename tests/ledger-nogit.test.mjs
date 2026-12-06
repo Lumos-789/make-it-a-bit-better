@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -161,7 +161,7 @@ test("fail checks everything before it touches anything", (t) => {
   mkdirSync(path.join(dir, "new.txt"));
   const folder = fail(dir, 1);
   assert.equal(folder.code, 2);
-  assert.match(folder.err, /ledger: fail: new\.txt became a directory during round 1 — restore it by hand from .*backup\/files\/new\.txt/);
+  assert.match(folder.err, /ledger: fail: new\.txt became a directory during round 1 — it did not exist before this round: delete it by hand/);
   assert.equal(read(path.join(dir, "a.txt")), "after\n");
   assert.equal(existsSync(state(dir, "failed", "1")), false);
   assert.equal(existsSync(state(dir, "backup")), true);
@@ -175,6 +175,66 @@ test("fail checks everything before it touches anything", (t) => {
   rmSync(path.join(dir, "a.txt"));
   write(path.join(dir, "a.txt"), "after\n");
   assert.equal(fail(dir, 1).code, 0);
+});
+
+test("fail: a round that is reopened and fails again is reverted too, each attempt keeping its own copies", (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "a.txt"), "one\n");
+  write(path.join(dir, "b.txt"), "two\n");
+  assert.equal(backup(dir, 1, "a.txt").code, 0);
+  write(path.join(dir, "a.txt"), "first try\n");
+  assert.equal(backup(dir, 1, "a.txt", "b.txt").code, 2);
+  assert.equal(fail(dir, 1).code, 0);
+  assert.equal(backup(dir, 1, "a.txt", "b.txt").code, 0);
+  write(path.join(dir, "a.txt"), "second try\n");
+  write(path.join(dir, "b.txt"), "second try too\n");
+  const again = fail(dir, 1);
+  assert.equal(again.code, 0, again.err);
+  assert.match(again.out, /fail: round 1 reverted — before\/after copies kept in \.agents\/mabb\/failed\/1-2\//);
+  assert.equal(read(path.join(dir, "a.txt")), "one\n");
+  assert.equal(read(path.join(dir, "b.txt")), "two\n");
+  const first = state(dir, "failed", "1");
+  assert.equal(read(path.join(first, "before", "a.txt")), "one\n");
+  assert.equal(read(path.join(first, "after", "a.txt")), "first try\n");
+  assert.equal(existsSync(path.join(first, "after", "b.txt")), false);
+  const second = state(dir, "failed", "1-2");
+  assert.equal(read(path.join(second, "before", "a.txt")), "one\n");
+  assert.equal(read(path.join(second, "before", "b.txt")), "two\n");
+  assert.equal(read(path.join(second, "after", "a.txt")), "second try\n");
+  assert.equal(read(path.join(second, "after", "b.txt")), "second try too\n");
+  assert.equal(read(path.join(first, "after", "a.txt")), "first try\n");
+  assert.equal(existsSync(state(dir, "backup")), false);
+  assert.equal(backup(dir, 1, "b.txt").code, 0);
+  write(path.join(dir, "b.txt"), "third try\n");
+  assert.match(fail(dir, 1).out, /before\/after copies kept in \.agents\/mabb\/failed\/1-3\//);
+  assert.equal(read(path.join(dir, "b.txt")), "two\n");
+});
+
+test("fail: a restore that stopped on an error is reported and can simply be rerun", { skip: process.platform === "win32" ? "needs POSIX directory permissions" : process.getuid?.() === 0 ? "root writes into a read-only directory anyway" : false }, (t) => {
+  const dir = scratch(t);
+  write(path.join(dir, "a", "a.txt"), "A\n");
+  write(path.join(dir, "sub", "b.txt"), "B\n");
+  assert.equal(backup(dir, 1, "a/a.txt", "sub/b.txt").code, 0);
+  write(path.join(dir, "a", "a.txt"), "red\n");
+  rmSync(path.join(dir, "sub", "b.txt"));
+  const locked = path.join(dir, "sub");
+  chmodSync(locked, 0o555);
+  let stopped;
+  try {
+    stopped = fail(dir, 1);
+  } finally {
+    chmodSync(locked, 0o755);
+  }
+  assert.equal(stopped.code, 4);
+  assert.match(stopped.err, /^ledger: internal error — EACCES: permission denied, copyfile /);
+  assert.equal(read(path.join(dir, "a", "a.txt")), "A\n");
+  const rerun = fail(dir, 1);
+  assert.equal(rerun.code, 0, rerun.err);
+  assert.match(rerun.out, /fail: round 1 reverted — before\/after copies kept in \.agents\/mabb\/failed\/1-2\//);
+  assert.equal(read(path.join(dir, "sub", "b.txt")), "B\n");
+  assert.equal(existsSync(state(dir, "failed", "1-2", "after", "a", "a.txt")), false);
+  assert.equal(read(state(dir, "failed", "1-2", "before", "a", "a.txt")), "A\n");
+  assert.equal(existsSync(state(dir, "backup")), false);
 });
 
 test("a malformed backup manifest is misuse, never a crash", (t) => {

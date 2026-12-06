@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BUDGET_BYTES, parseSkillVocab, validateLedger } from "./ledger-format.mjs";
+import { BUDGET_BYTES, CAPS, parseSkillVocab, validateLedger } from "./ledger-format.mjs";
 
 const EXIT = { pass: 0, findings: 1, usage: 2, legacy: 3, gate: 4 };
 const USAGE = `usage:
@@ -81,7 +81,7 @@ function resolveTargetDir(target, noGit) {
 }
 
 function git(dir, args) {
-  const result = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  const result = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   if (result.error) {
     if (result.error.code === "ENOENT") die("git not found on PATH — git mode needs it");
     throw result.error;
@@ -92,6 +92,7 @@ function git(dir, args) {
 const short = (hash) => hash.slice(0, 7);
 const describe = (commits) => commits.map((item) => `${short(item.hash)} "${item.subject}"`).join("; ");
 const isRevert = (subject, n) => new RegExp(`mabb #${n}(?!\\d): revert\\s*$`, "i").test(subject);
+const isLedgerCommit = (subject, n) => new RegExp(`mabb #${n}(?!\\d): ledger\\s*$`, "i").test(subject);
 
 function requireRepoRoot(dir) {
   const top = git(dir, ["rev-parse", "--show-toplevel"]);
@@ -143,8 +144,11 @@ function gitFindings(dir, result, byRound, reachable) {
     }
     if (!HASH.test(row.commit)) continue;
     const found = locateCommit(dir, row.commit, reachable);
+    const revert = round.find((item) => isRevert(item.subject, row.n));
     if (found.state !== "reachable") {
-      const moved = round.filter((item) => !isRevert(item.subject, row.n));
+      const moved = row.failed
+        ? round.filter((item) => isRevert(item.subject, row.n))
+        : round.filter((item) => !isRevert(item.subject, row.n) && !isLedgerCommit(item.subject, row.n));
       findings.push(
         moved.length === 1
           ? `row #${row.n}: commit ${row.commit} is gone (history rewritten) but round #${row.n} now lives at ${short(moved[0].hash)} "${moved[0].subject}" — update the cell to that hash`
@@ -162,9 +166,12 @@ function gitFindings(dir, result, byRound, reachable) {
     const stray = row.files.filter((file) => !changed.has(file));
     if (stray.length) findings.push(`row #${row.n}: not in commit ${short(row.commit)}: ${stray.join(", ")}`);
     if (row.failed) {
-      const revert = round.find((item) => isRevert(item.subject, row.n));
       if (!revert) findings.push(`row #${row.n} is "failed, reverted" but there is no \`mabb #${row.n}: revert\` commit — the red change may still be in the tree`);
       else if (!revert.hash.startsWith(row.commit)) findings.push(`row #${row.n} is "failed, reverted" and must cite the revert commit ${short(revert.hash)}, not ${short(row.commit)}`);
+    } else if (revert) {
+      findings.push(
+        `row #${row.n}: round #${row.n} was reverted (${short(revert.hash)} "${revert.subject}") but the row does not say "failed, reverted" — a reverted round never landed: write the angle as \`failed, reverted — <angle>\` and cite the revert commit`,
+      );
     }
   }
   const recorded = new Set([...result.rows.map((row) => row.n), ...result.archiveNs]);
@@ -259,7 +266,9 @@ function check({ target, noGit }) {
   const result = validateLedger(text, vocab);
   if (result.legacy) {
     console.log("ledger: legacy format — convert it before any round work, once the repo gate and ledger privacy are settled; keep the old file as ledger.v1.md");
-    console.log("  how: keep #, date, dimension, angle and evidence; take files from the old change text; an id-less icebox entry takes the next free IB-n; keep only the latest Lenses used line; a one-line next-round hint");
+    console.log(
+      `  how: keep # and date; write every dimension as a seed name (other when none fits); cut angle and evidence to ${CAPS.angle} characters each; take files from the old change text (${CAPS.files} at most) — a row whose change cell says \`failed, reverted\` keeps those words in front of its angle and lists its revert commit's files instead (the old text once that commit is gone); keep the latest ${CAPS.fullRowsKept} rows as full rows and fold the older ones into Archive lines (the first section); rebuild Dimensions touched from the landed kept rows' seed names; an id-less icebox entry takes the next free IB-n, so it moves below the numbered ones (ideas up to ${CAPS.iceboxText} characters); keep only the latest Lenses used line, naming lenses as the pool does; a one-line next-round hint (${CAPS.nextRound} at most)`,
+    );
     console.log("  a `lost` row is a record, not proof: when its change is missing from the tree too, write `change gone` in evidence and return its angle to the Backlog");
     if (!noGit) {
       const reachable = reachableCommits(dir);
@@ -331,6 +340,13 @@ function parseRound(round) {
   return Number(round);
 }
 
+function freeFailedDir(failedRoot, n) {
+  for (let attempt = 1; ; attempt += 1) {
+    const candidate = path.join(failedRoot, attempt === 1 ? String(n) : `${n}-${attempt}`);
+    if (!existsSync(candidate)) return candidate;
+  }
+}
+
 function readManifest(backupDir) {
   const manifestPath = path.join(backupDir, "manifest.json");
   if (!existsSync(manifestPath)) return null;
@@ -391,30 +407,32 @@ function fail({ target, round }) {
   const manifest = readManifest(backupDir);
   if (!manifest) die(`no backup to fail — run backup before the round's first edit`);
   if (manifest.round !== n) die(`the backup is for round ${manifest.round}, not ${n}`);
-  const failedDir = stateDir(dir, path.join("failed", String(n)));
-  if (existsSync(failedDir)) die(`.agents/mabb/failed/${n}/ already exists`);
+  const failedDir = freeFailedDir(stateDir(dir, "failed"), n);
   for (const entry of manifest.files) {
     const current = path.join(dir, entry.path);
     const stats = lstat(current);
     if (stats && !stats.isFile()) {
-      die(`fail: ${entry.path} became a ${stats.isSymbolicLink() ? "symlink" : "directory"} during round ${n} — restore it by hand from ${path.join(backupDir, "files", entry.path)}`);
+      const became = `fail: ${entry.path} became a ${stats.isSymbolicLink() ? "symlink" : "directory"} during round ${n}`;
+      die(entry.existed ? `${became} — restore it by hand from ${path.join(backupDir, "files", entry.path)}` : `${became} — it did not exist before this round: delete it by hand`);
     }
     if (entry.existed && !existsSync(path.join(backupDir, "files", entry.path))) die(`backup copy of ${entry.path} is missing — cannot restore it`);
   }
   for (const entry of manifest.files) {
     const current = path.join(dir, entry.path);
-    if (lstat(current)) copyInto(path.join(failedDir, "after"), entry.path, current);
+    const before = path.join(backupDir, "files", entry.path);
+    const live = lstat(current);
     if (!entry.existed) {
+      if (live) copyInto(path.join(failedDir, "after"), entry.path, current);
       rmSync(current, { force: true });
       pruneEmpty(path.dirname(current), dir);
       continue;
     }
-    const before = path.join(backupDir, "files", entry.path);
+    if (live && !readFileSync(current).equals(readFileSync(before))) copyInto(path.join(failedDir, "after"), entry.path, current);
     copyInto(path.join(failedDir, "before"), entry.path, before);
     cpSync(before, current);
   }
   rmSync(backupDir, { recursive: true, force: true });
-  console.log(`fail: round ${n} reverted — before/after copies kept in .agents/mabb/failed/${n}/`);
+  console.log(`fail: round ${n} reverted — before/after copies kept in ${path.relative(dir, failedDir)}/`);
   return EXIT.pass;
 }
 
@@ -426,4 +444,9 @@ function main() {
   die(`unknown command "${options.command}"\n${USAGE}`);
 }
 
-process.exit(main());
+try {
+  process.exit(main());
+} catch (error) {
+  console.error(`ledger: internal error — ${error.message}`);
+  process.exit(EXIT.gate);
+}

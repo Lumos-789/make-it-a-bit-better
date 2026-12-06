@@ -36,8 +36,9 @@ export const normalizeName = (value) => value.toLowerCase().replace(/[^a-z0-9]/g
 const bareName = (value) => value.replace(/\s*\([^()]*\)\s*$/, "").trim();
 
 export function parseSkillVocab(skillText) {
-  const seeds = listItems(skillText, "## Dimension seeds");
-  const lenses = listItems(skillText, "## Lens pool");
+  const text = skillText.replace(/\r\n/g, "\n");
+  const seeds = listItems(text, "## Dimension seeds");
+  const lenses = listItems(text, "## Lens pool");
   if (seeds.length < 8 || lenses.length < 6) {
     throw new Error(`SKILL.md vocabulary unreadable: ${seeds.length} dimension seeds, ${lenses.length} lenses`);
   }
@@ -193,7 +194,7 @@ export function validateLedger(text, vocab) {
       return;
     }
     const k = entry.remainderAfter;
-    if (k !== slicedBy) {
+    if (k !== slicedBy && !(slicedBy === undefined && archiveNs.includes(k))) {
       const why = !roundExists.has(k)
         ? `"remainder after #${k}" — there is no round #${k}`
         : slicedBy === undefined
