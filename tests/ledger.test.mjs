@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -178,6 +178,38 @@ test("check: a hash that does not cite its round, or files outside its commit, a
   assert.match(stray.out, /row #1: not in commit \w+: b\.txt/);
 });
 
+test("check: files must add up to the files its commit changed", (t) => {
+  const dir = repo(t);
+  const files = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"];
+  for (const file of files) appendFileSync(path.join(dir, file), "round 1\n");
+  git(dir, "add", "--", ...files);
+  git(dir, "commit", "-q", "-m", "mabb #1: five files", "-m", "who feels it: daily users\nevidence: node --test 1/1");
+  const hash = short(git(dir, "rev-parse", "HEAD"));
+  const result = (cell) => {
+    writeLedger(dir, ledgerText([row(1, hash, { files: cell })]));
+    return check(dir);
+  };
+  assert.match(result("a.txt, b.txt, c.txt +2").out, /ledger: PASS — next round 2/);
+  assert.match(result("a.txt, b.txt +3").out, /ledger: PASS — next round 2/);
+  const findingsOf = (cell) => {
+    const mismatch = result(cell);
+    assert.equal(mismatch.code, 1, cell);
+    return mismatch.out.trim().split("\n").slice(1);
+  };
+  const count = (stands) => `  - row #1: files stands for ${stands} files, but commit ${hash} changed 5 — list what the commit changed; more than four: list three, then \` +N\``;
+  assert.deepEqual(findingsOf("a.txt, b.txt, c.txt +9"), [count(12)]);
+  assert.deepEqual(findingsOf("a.txt, b.txt, c.txt +1"), [count(4)]);
+  assert.deepEqual(findingsOf("a.txt, b.txt"), [count(2)]);
+  assert.deepEqual(findingsOf("a.txt, b.txt, c.txt +0"), ['  - row #1: "+0" leaves no file out — list every file, or write how many are left out', count(3)]);
+  assert.deepEqual(findingsOf("a.txt, a.txt, a.txt +2"), ["  - row #1: files lists a file twice"]);
+  const few = repo(t);
+  const single = short(commit(few, "mabb #1: one file"));
+  writeLedger(few, ledgerText([row(1, single, { files: "a.txt +1" })]));
+  assert.match(check(few).out, /row #1: files stands for 2 files, but commit \w+ changed 1 — /);
+  writeLedger(few, ledgerText([row(1, single)]));
+  assert.equal(check(few).code, 0);
+});
+
 test("check: the round number is matched whole, and non-ASCII paths are compared as written", (t) => {
   const dir = repo(t);
   const hashes = Array.from({ length: 12 }, (_, index) => commit(dir, `mabb #${index + 1}: angle ${index + 1}`));
@@ -230,6 +262,23 @@ test("check: a failed round must sit behind two commits and cite the revert", (t
   writeLedger(dir, ledgerText([row(1, revert, failed)]));
   const ok = check(dir);
   assert.equal(ok.code, 0, ok.out);
+});
+
+test("check: a revert made with a plain git revert is reported, with the subject to reword it to", (t) => {
+  const dir = repo(t);
+  commit(dir, "mabb #1: bad idea");
+  git(dir, "revert", "--no-edit", "HEAD");
+  const plain = short(git(dir, "rev-parse", "HEAD"));
+  const failed = { angle: "failed, reverted — bad idea", evidence: "node --test 0/1" };
+  writeLedger(dir, ledgerText([row(1, plain, failed)]));
+  const result = check(dir);
+  assert.equal(result.code, 1);
+  assert.deepEqual(result.out.trim().split("\n").slice(1), [
+    '  - row #1 is "failed, reverted" but there is no `mabb #1: revert` commit — the red change may still be in the tree; a revert committed with a plain `git revert` carries a `Revert "…"` subject instead: reword it to `mabb #1: revert`',
+  ]);
+  git(dir, "commit", "-q", "--amend", "-m", "mabb #1: revert");
+  writeLedger(dir, ledgerText([row(1, short(git(dir, "rev-parse", "HEAD")), failed)]));
+  assert.equal(check(dir).code, 0, check(dir).out);
 });
 
 test("check: a reverted round is only recorded as failed, reverted", (t) => {
@@ -533,6 +582,18 @@ test("check: format findings are listed under the next round", (t) => {
   assert.match(result.out, /  - row #1: dimension "automation\/script caller" is not a seed name/);
 });
 
+test("check: a date that is no real calendar day is a finding", (t) => {
+  const dir = repo(t);
+  const hash = short(commit(dir, "mabb #1: first angle"));
+  const dated = (date) => ledgerText([row(1, hash).replace("2026-11-27", date)]);
+  writeLedger(dir, dated("2026-99-99"));
+  const result = check(dir);
+  assert.equal(result.code, 1);
+  assert.deepEqual(result.out.trim().split("\n").slice(1), ['  - row #1: date must be a real calendar date, got "2026-99-99"']);
+  writeLedger(dir, dated("2024-02-29"));
+  assert.equal(check(dir).code, 0, check(dir).out);
+});
+
 test("check: a directory where the ledger should be is misuse", (t) => {
   const dir = repo(t);
   mkdirSync(ledgerPath(dir), { recursive: true });
@@ -549,6 +610,22 @@ test("check: no-git mode reads the ledger next to a single file", (t) => {
   const result = check(file, "--no-git");
   assert.equal(result.code, 0, result.out);
   assert.match(result.out, /ledger: PASS — next round 2/);
+});
+
+test("check: no-git mode still reads the ledger next to a single-file target that is gone, and names the folder it used", (t) => {
+  const dir = scratch(t);
+  const file = path.join(dir, "AGENTS.md");
+  const gone = `ledger: target not found: ${file} — its folder ${dir} is used instead`;
+  writeFileSync(file, "# entry\n");
+  writeLedger(dir, ledgerText([row(1, "no-git", { files: "AGENTS.md" })]));
+  renameSync(file, path.join(dir, "CLAUDE.md"));
+  const result = check(file, "--no-git");
+  assert.equal(result.code, 0, result.out);
+  assert.equal(result.out.split("\n")[0], gone);
+  assert.match(result.out, /\nledger: PASS — next round 2 \(1 full row\), \d+\/12000 bytes\n/);
+  assert.match(check(file).err, /ledger: target not found: /);
+  assert.match(check(path.join(dir, "nowhere", "AGENTS.md"), "--no-git").err, /ledger: target not found: /);
+  assert.match(check(dir, "--no-git").out, /^ledger: PASS — next round 2/);
 });
 
 test("check: no-git mode refuses hashes and wants the failed round's copies", (t) => {
@@ -578,4 +655,27 @@ test("check: misuse exits 2 with the usage text", (t) => {
   assert.equal(run("check", "--target", dir, "--git").code, 2);
   assert.match(run("check", "--target", dir, "--git").err, /unknown option --git/);
   assert.match(run().err, /exit codes: 0 pass, 1 findings to repair, 2 misuse, 3 legacy ledger, 4 gate \(stop\)/);
+});
+
+test("each command refuses the options that are not its own, before it does anything", (t) => {
+  const dir = scratch(t);
+  writeFileSync(path.join(dir, "a.txt"), "a\n");
+  assert.equal(run("backup", "--target", dir, "--round", "1", "--", "a.txt").code, 0);
+  writeFileSync(path.join(dir, "a.txt"), "edited\n");
+  for (const [args, message] of [
+    [["check", "--target", dir, "--round", "1"], "check takes no --round"],
+    [["check", "--target", dir, "--no-git", "stray.txt"], "check takes no file arguments (stray.txt)"],
+    [["check", "--target", dir, "--", "stray.txt"], "check takes no file arguments (stray.txt)"],
+    [["fail", "--target", dir, "--round", "1", "--no-git"], "fail takes no --no-git"],
+    [["fail", "--target", dir, "--round", "1", "stray.txt"], "fail takes no file arguments (stray.txt)"],
+    [["fail", "--target", dir, "--round", "1", "--", "a.txt"], "fail takes no file arguments (a.txt)"],
+    [["backup", "--target", dir, "--round", "1", "--no-git", "--", "a.txt"], "backup takes no --no-git"],
+  ]) {
+    const result = run(...args);
+    assert.equal(result.code, 2, args.join(" "));
+    assert.ok(result.err.startsWith(`ledger: ${message}\nusage:\n  node scripts/ledger.mjs check`), result.err);
+    assert.equal(result.out, "");
+  }
+  assert.equal(readFileSync(path.join(dir, "a.txt"), "utf8"), "edited\n");
+  assert.equal(existsSync(path.join(dir, ".agents", "mabb", "backup")), true);
 });

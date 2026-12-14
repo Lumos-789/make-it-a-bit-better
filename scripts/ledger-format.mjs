@@ -23,6 +23,11 @@ const TABLE_HEAD = ["#", "date", "dimension", "angle", "commit", "files", "evide
 const HASH = /^[0-9a-f]{7,40}$/;
 const LEGACY_HASH = /^v1 ([0-9a-f]{7,40})$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isCalendarDate = (value) => {
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+};
 const ANGLE_TAG = /\[(lands|slices) ((?:IB-\d+)(?:, IB-\d+)*)\]$/;
 const ANGLE_TAG_LOOSE = /\b(?:lands|slices) IB-\d+/;
 const ARCHIVE_LINE = /^#(\d+) (\d{4}-\d{2}-\d{2}) ([^:]+?)(?:: (.*))?$/;
@@ -268,6 +273,7 @@ function parseTable(lines, isDimension, fail) {
     const n = Number(number);
     if (!Number.isInteger(n) || n < 1 || String(n) !== number) fail(`table row "#${number}": the first cell is the round number`);
     if (!DATE.test(date)) fail(`row #${number}: date must be YYYY-MM-DD, got "${date}"`);
+    else if (!isCalendarDate(date)) fail(`row #${number}: date must be a real calendar date, got "${date}"`);
     if (!isDimension(dimension)) fail(`row #${number}: dimension "${dimension}" is not a seed name — ${SEED_HINT}`);
     const tag = ANGLE_TAG.exec(angle);
     const bare = (tag ? angle.slice(0, tag.index) : angle).trim();
@@ -280,8 +286,12 @@ function parseTable(lines, isDimension, fail) {
       fail(`row #${number}: commit must be a 7–40 char hash, "v1 <hash>", "lost" or "no-git", got "${commit}"`);
     }
     const overflow = / \+(\d+)$/.exec(files);
-    const fileList = files.replace(/ \+\d+$/, "").split(", ").map((item) => item.trim()).filter(Boolean);
+    const listed = files.replace(/ \+\d+$/, "").split(", ").map((item) => item.trim());
+    const fileList = listed.filter(Boolean);
     if (!fileList.length) fail(`row #${number}: files is empty`);
+    else if (listed.some((item) => !item || item.endsWith(","))) fail(`row #${number}: files has an empty item`);
+    if (new Set(fileList).size !== fileList.length) fail(`row #${number}: files lists a file twice`);
+    if (overflow && Number(overflow[1]) === 0) fail(`row #${number}: "+0" leaves no file out — list every file, or write how many are left out`);
     if (files.length > CAPS.files) fail(`row #${number}: files is ${files.length} chars, at most ${CAPS.files}`);
     if (!evidence) fail(`row #${number}: evidence is empty`);
     if (evidence.length > CAPS.evidence) fail(`row #${number}: evidence is ${evidence.length} chars, at most ${CAPS.evidence}`);
@@ -313,6 +323,9 @@ function parseArchive(section, isDimension, fail) {
       if (range) {
         const [, from, to, first, last, note] = range;
         if (Number(to) < Number(from)) fail(`Archive range #${from}..#${to} runs backwards`);
+        for (const date of [first, last]) {
+          if (!isCalendarDate(date)) fail(`Archive range #${from}..#${to}: date must be a real calendar date, got "${date}"`);
+        }
         if (item.length > CAPS.archiveLine) fail(`Archive range #${from}..#${to} is ${item.length} chars, at most ${CAPS.archiveLine}`);
         if (note.length > CAPS.archiveNote) fail(`Archive range #${from}..#${to}: note is ${note.length} chars, at most ${CAPS.archiveNote}`);
         return { from: Number(from), to: Number(to), kind: "range", note };
@@ -323,6 +336,7 @@ function parseArchive(section, isDimension, fail) {
         return null;
       }
       if (item.length > CAPS.archiveLine) fail(`Archive line for #${match[1]} is ${item.length} chars, at most ${CAPS.archiveLine}`);
+      if (!isCalendarDate(match[2])) fail(`Archive #${match[1]}: date must be a real calendar date, got "${match[2]}"`);
       if (!isDimension(match[3])) fail(`Archive #${match[1]}: dimension "${match[3]}" is not a seed name — ${SEED_HINT}`);
       return { from: Number(match[1]), to: Number(match[1]), kind: "row", dimension: match[3] };
     })

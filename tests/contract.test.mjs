@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { BUDGET_BYTES, CAPS, parseSkillVocab, validateLedger } from "../scripts/ledger-format.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const SKILL_CAPS = { characters: 16000, line: 400, readmeRoundWords: 260, readmeItemWords: 55, readmeItemChars: 120 };
+const SKILL_CAPS = { characters: 16000, headroom: 400, line: 400, readmeRoundWords: 260, readmeItemWords: 55, readmeItemChars: 120 };
 const ROUND_REPORT = ["angle:", "who feels it:", "what changed:", "evidence:", "icebox additions:", "next-round hint:"];
 const RUN_SUMMARY = ["rounds:", "changes:", "icebox added:", "leftovers:"];
 
@@ -119,11 +119,23 @@ test("the caps the README states are the caps the skill and the checker enforce"
   assert.ok(skill.includes(`angle and evidence ≤ ${CAPS.angle} characters, files ≤ ${CAPS.files}`));
   assert.ok(skill.includes(`backlog ideas ≤ ${CAPS.backlogText}, icebox ideas ≤ ${CAPS.iceboxText}`));
   assert.ok(skill.includes(`the next-round line ≤ ${CAPS.nextRound}`));
+  assert.ok(skill.includes(`archive lines ≤ ${CAPS.archiveLine} (a range's note ≤ ${CAPS.archiveNote})`));
   assert.ok(skill.includes(`at most ${CAPS.maxLenses}`));
+});
+
+test("the skill spells out the checker's rules for overflow counts, failed copies and reverts", () => {
+  assert.ok(skill.includes("more than four files: list three, or fewer to fit, then `+N`, no comma before it: `a, b, c +2`"));
+  assert.ok(skill.includes("`.agents/mabb/failed/N/` (`N-2` … on a repeat failure)"));
+  assert.ok(skill.includes('git revert --no-commit <round hash> && git commit -m "mabb #N: revert"'));
+  assert.ok(skill.includes('a plain `git revert`\'s `Revert "…"` subject'));
 });
 
 test("the skill text stays inside its size caps", () => {
   assert.ok(skill.length <= SKILL_CAPS.characters, `SKILL.md is ${skill.length} characters, cap ${SKILL_CAPS.characters}`);
+  assert.ok(
+    skill.length <= SKILL_CAPS.characters - SKILL_CAPS.headroom,
+    `SKILL.md is ${skill.length} characters — keep ${SKILL_CAPS.headroom} characters free under the ${SKILL_CAPS.characters} cap (at most ${SKILL_CAPS.characters - SKILL_CAPS.headroom})`,
+  );
   const body = skill.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n");
   const long = body.map((line, index) => ({ line, index: index + frontmatter.split("\n").length + 3 })).filter((item) => item.line.length > SKILL_CAPS.line);
   assert.deepEqual(long.map((item) => `line ${item.index}: ${item.line.length} characters`), []);

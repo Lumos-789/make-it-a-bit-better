@@ -7,7 +7,7 @@ metadata:
 
 # Make It a Bit Better (mabb)
 
-An incremental product-polish loop. Each round: **brainstorm → pick ONE small angle → implement → verify → commit → log**. No rewrites, no big-bang redesigns — a product gets better one small, felt improvement at a time, round after round.
+An incremental product-polish loop. Each round: **brainstorm → pick ONE small angle → implement → verify → commit → log** — a product gets better one small, felt improvement at a time.
 
 ## Inputs
 
@@ -20,42 +20,40 @@ An incremental product-polish loop. Each round: **brainstorm → pick ONE small 
 
 ### 1. Ground
 
-- **Helper gate (before any write):** `<mabb-root>` is the plugin directory two levels above this `SKILL.md`, the one that holds `scripts/`. Run `node <mabb-root>/scripts/ledger.mjs check --target <target>` (no-git: add `--no-git`); it prints the next round number and everything wrong with the ledger.
-- Exit 0 → go on. Exit 1 → repair what it lists (two repairs below, the rest in Record) and rerun until it passes. Exit 3 → a legacy ledger: convert it as `check` spells out, once the gates below have passed, keeping the old file as `ledger.v1.md`.
+- **Helper gate (before any write):** `<mabb-root>` is the plugin directory that holds `scripts/`, two levels above this `SKILL.md`. Run `node <mabb-root>/scripts/ledger.mjs check --target <target>` (no-git: add `--no-git`); it prints the next round number and everything wrong with the ledger.
+- Exit 0 → go on. Exit 1 → repair what it lists and rerun until it passes. Exit 3 → a legacy ledger: convert it as `check` spells out, once the gates below have passed, keeping the old file as `ledger.v1.md`.
 - Anything else — no Node, no helper, exit 4 → stop before any work and report it; bookkeeping is never kept by hand.
 - **Repo gate (git mode):** `git -C <target> rev-parse --show-toplevel` must resolve to `<target>` itself (compare real paths — `/tmp` is `/private/tmp` on macOS). A target nested inside another repository fails: stop, report both paths, ask which repository.
-- A non-git target without the user's explicit no-git request fails the same way; never `git init` on the user's behalf or drift to a nearby directory that does have `.git`.
-- **Team repo** = two or more authors in the last 50 commits, a `CODEOWNERS`, a `CONTRIBUTING.md`, or repo instructions that reserve main for merges. There: propose a branch and get the user's confirmation before the first commit; never commit to main directly. Anywhere else, commit on the current branch.
+- A non-git target without the user's explicit no-git request fails the same way; never `git init` on the user's behalf or drift to a nearby directory that has `.git`.
+- **Team repo** = 2+ authors in the last 50 commits, a `CODEOWNERS`, a `CONTRIBUTING.md`, or repo instructions reserving main for merges. There, confirm a branch with the user before the first commit and never commit to main directly; elsewhere, commit on the current branch.
 - Read the product: README/docs entry, `git log --oneline -15`, a quick tree. With `focus`, ground mainly on that area.
-- No README/docs at all (scripts, small tools)? Ground on the entry-point code plus the directory tree and say so in the round report — an improvised summary is fabrication, not grounding.
+- No README/docs at all? Ground on the entry-point code plus the directory tree, say so in the round report, and never improvise a summary.
 - Read the ledger at `<target>/.agents/mabb/ledger.md` (no-git: in the target file's directory). Its `Backlog`, `Icebox`, `Dimensions touched` and `Next round` steer this round; dimensions never touched get brainstorm priority.
-- Two repairs `check` may list:
-  - a row's commit is no longer reachable → history was rewritten: `check` names the round's new hash when it can and spells out the `lost` cell (a `lost` row is a record, not proof — its change may be gone from the tree too);
-  - a round commit with no row → an earlier run stopped before recording: rebuild the row from that commit (angle from its subject, files from its diff, who feels it + evidence from its body).
+- The two repairs, each spelled out in its finding: a row's commit no longer reachable (history rewritten) → write the hash `check` names, or `lost` — a record, not proof; a round commit with no row → rebuild the row from it.
 - **Ledger privacy (git mode):** `git -C <target> check-ignore -q .agents/mabb/ledger.md` exits 0 → nothing to do. Otherwise:
   - tracked (`git -C <target> ls-files --error-unmatch .agents/mabb/ledger.md` exits 0) → the team shares it on purpose (say so once); leave the setup and commit each ledger update on its own as `mabb #N: ledger`;
-  - neither → append `.agents/mabb/` to the target's `.gitignore` — never the whole `.agents/`, repos may share skills there — and commit that line alone at once as `mabb: ignore the ledger` (team repo: only once its branch is confirmed); it is not one of the round's files;
+  - neither → append `.agents/mabb/` to the target's `.gitignore` — never the whole `.agents/`, repos may share skills there — and commit that line alone at once as `mabb: ignore the ledger` (team repo: only once its branch is confirmed);
   - a `.gitignore` carrying someone else's change is never touched: write the line to `.git/info/exclude` instead (nothing to commit).
 - **Working tree (git mode):** list every uncommitted change that is not yours (`git status --porcelain`; the ledger under `.agents/mabb/` is yours). Never stage or edit those files. Stage the round's own files by explicit path — never with `-A`, whatever the repo's convention.
 - **Not eligible:** a candidate that needs one of those files, or a decision only the owner can make — name the latter on the `next-round hint:` line.
-- **Baseline:** the previous round's verification result. On a round that is first in its run, or that finds the tree changed underneath, run the repo's verification surface once now and remember the result.
+- **Baseline:** the previous round's verification result. On a round first in its run, or one that finds the tree changed underneath, run the repo's verification surface once now and remember the result.
 
 ### 2. Brainstorm (mandatory — never skip, never thin)
 
-- Draw **3 lenses** at random from the pool, skipping the ones the ledger's `Lenses used` line names; when fewer than 3 remain, fill up from those. A lens that cannot return 3 candidates may be swapped for an unused one — keep what it found.
-- Spawn **3 fresh subagents in parallel**, one per lens. Each receives: a 5–10 line grounding summary, the ledger's past angles, its `Backlog` and `Icebox` entries, the dimension seeds, and its lens.
-- Each returns **3–5 net-new candidates** — nothing already in the ledger, Backlog or Icebox — one line each: `angle — dimension — who feels it (persona + moment) — one-line rationale — cost S/M/L`. S fits the round cap; M and L do not.
+- Draw **3 lenses** at random from the pool, skipping those the ledger's `Lenses used` line names; fewer than 3 left → fill up from those. A lens that cannot return 3 candidates may be swapped for an unused one — keep what it found.
+- Spawn **3 fresh subagents in parallel**, one per lens, each given a 5–10 line grounding summary, the ledger's past angles, its `Backlog` and `Icebox` entries, the dimension seeds and its lens.
+- Each returns **3–5 net-new candidates** (none already in the ledger, Backlog or Icebox), one line each: `angle — dimension — who feels it (persona + moment) — rationale — cost S/M/L`; S fits the round cap, M and L do not.
 - Merge in-session. Carried Backlog entries are candidates already: check each against the product and drop one that no longer applies (say so in the round report).
-- Add the net-new S-sized survivors (distinct and eligible). The merged list becomes the next `Backlog`: keep the top 8 including the chosen one, aged entries always kept — the rest are dropped. Net-new M and L candidates go straight to the `Icebox`.
+- Add the net-new S-sized survivors (distinct and eligible): the merged list becomes the next `Backlog` — keep the top 8 including the chosen one, aged entries always kept, the rest dropped. Net-new M and L candidates go straight to the `Icebox`.
 - With `focus`: spotlight that area in each grounding summary and ask every lens for ≥1 in-focus candidate.
-- No subagent tool, or none you may start on your own? Still brainstorm — three separate in-session passes, one per lens, ≥3 candidates each, written down in the conversation before the next begins.
+- No subagent tool, or none you may start on your own? Still brainstorm — three separate in-session passes, one per lens, ≥3 candidates each, written down before the next begins (say so in the round report).
 - Fewer than 6 distinct survivors (Backlog + net-new) → widen: one more pass with 3 unused lenses. Never select from a thin list.
 - Still thin → promote an Icebox slice that fits the round cap. The Icebox holds no slice → go to the self-stop (Loop).
 
 ### 3. Select ONE
 
 - Rank by felt-impact × freshness ÷ cost and take the top. With `focus`, rank in-focus candidates first; pick out-of-focus only when no in-focus candidate survived, and say so in the round report.
-- **Aging outranks the score:** a Backlog entry whose round number minus `since` is 3 or more can wait no longer — take the best aged one; for each other aged entry, move it to the Icebox if it has grown, or drop it.
+- **Aging outranks the score:** a Backlog entry whose round number minus `since` is 3 or more can wait no longer — take the best aged one; move each other aged entry to the Icebox if it has grown, or drop it.
 - **"A bit better" cap:** one round changes ≤3 files or ≈100 lines, whichever binds first (docs/copy-only rounds may exceed with one stated sentence of reason). A candidate over the cap goes to the ledger's **Icebox**.
 - The chosen angle must name a concrete "who feels it". If it can't, it is probably a refactor in disguise — Icebox it.
 
@@ -63,17 +61,17 @@ An incremental product-polish loop. Each round: **brainstorm → pick ONE small 
 
 - Follow the target repo's conventions and instruction files (AGENTS.md / CLAUDE.md / CONTRIBUTING).
 - Read every file before editing. Complete changes only — no TODO, mock, placeholder or "temporary path".
-- **no-git:** before the round's first edit run `node <mabb-root>/scripts/ledger.mjs backup --target <target> --round N -- <files…>` with every file the round will touch or create. The list is final — a file named later is refused: `fail` the round and start it over.
+- **no-git:** before the round's first edit run `node <mabb-root>/scripts/ledger.mjs backup --target <target> --round N -- <files…>` with every file the round will touch or create — the list is final: a file named later is refused, so `fail` the round and start it over.
 
 ### 5. Verify
 
 - Use the repo's own verification surface: tests, build, lint, type-check, or a real smoke run. At least one real check must pass.
 - Toolchain unavailable → report "verification pending" honestly in the round report — never claim verified.
-- No verification surface at all (no tests/build/lint — distinct from a missing toolchain)? Smoke the changed path by hand and record the command plus its output as evidence; nothing runnable (a pure docs/copy change) → `verification pending (no runnable surface)`, never claimed verified.
+- No verification surface at all (distinct from a missing toolchain)? Smoke the changed path by hand and record the command and its output as evidence; nothing runnable (a pure docs/copy change) → `verification pending (no runnable surface)`, never claimed verified.
 - A check that was already red at the baseline is no evidence either way: don't chase it. The round still needs one real check that passes; when the only surface is the red one, the round ships nothing the failed-round way below, with `verification pending (baseline red)`.
 - Red after implementing? Fix it within the round's ≤3-file/≈100-line cap. Still red → ship nothing, and never discard the attempt:
-  - git mode: stage the round's files by path and commit them as `mabb #N: <angle>`, then reverse with a second commit `mabb #N: revert` — the failed diff and its failing check stay in history for the fix workflow; a failed round is exactly two commits.
-  - no-git: run `node <mabb-root>/scripts/ledger.mjs fail --target <target> --round N` — it keeps before/after copies under `.agents/mabb/failed/N/` and restores the originals.
+  - git mode: commit the round's files as `mabb #N: <angle>`, then reverse with `git revert --no-commit <round hash> && git commit -m "mabb #N: revert"` (`check` does not count a plain `git revert`'s `Revert "…"` subject); the failed diff and its failing check stay in history for the fix workflow; a failed round is exactly two commits.
+  - no-git: run `node <mabb-root>/scripts/ledger.mjs fail --target <target> --round N` — it keeps before/after copies under `.agents/mabb/failed/N/` (`N-2` … on a repeat failure) and restores the originals.
 - Record the row as `failed, reverted — <angle>` citing the revert commit, with the red check as evidence, and say so in the round report.
 
 ### 6. Record
@@ -89,15 +87,15 @@ An incremental product-polish loop. Each round: **brainstorm → pick ONE small 
 
 ### 7. Loop
 
-- End every round with a one-block round report of exactly six labeled fields, always this order, one per line: `angle:` / `who feels it:` / `what changed:` / `evidence:` / `icebox additions:` / `next-round hint:`.
-- An empty field is written `none`, never dropped; `icebox additions:` lists each new entry as `IB-N (dimension) short name`. Notes the protocol asks you to "say so" about (degraded grounding, an out-of-focus pick, a shared ledger, an in-session brainstorm, a dropped stale entry) go on the `what changed:` line.
-- Default: ask once "continue?". With N given: run all N and stop. Never push to any remote unless the user explicitly said push in this run.
+- End every round with a one-block round report of exactly six labeled fields, in this order, one per line: `angle:` / `who feels it:` / `what changed:` / `evidence:` / `icebox additions:` / `next-round hint:`.
+- An empty field, in either block, is `none`, never dropped; `icebox additions:` lists each new entry as `IB-N (dimension) short name`. Notes the protocol asks you to "say so" about go on the `what changed:` line.
+- Default: ask once "continue?". With N given: run all N and stop. Never push to a remote unless the user explicitly said push in this run.
 - **Self-stop:** two consecutive thin brainstorms (Icebox included) → report "nothing worth a round right now" instead of forcing a weak change.
 - A thin brainstorm is recorded at once: its lenses go on `## Lenses used` (create the ledger if none exists). On the second one, overwrite `## Next round` with `- stalled <date>: two consecutive thin brainstorms, icebox held no slice — <what to widen next>`.
-- When a run ends — all N rounds done, the user declines to continue, or the loop self-stops — close it with a one-block run summary of exactly four labeled fields, always this order, one per line: `rounds:` / `changes:` / `icebox added:` / `leftovers:`.
-- `rounds:` e.g. `3 run`, or `2 of 5 run, stopped after two consecutive thin brainstorms`. `changes:` e.g. `3 commits, 7 files` (no-git: `3 rounds, 7 files`); a reverted round shows as `1 failed, reverted`. `icebox added:` count plus short names. `leftovers:` the strongest thread worth a future round. Empty fields are `none`.
+- When a run ends — all N rounds done, the user declines to continue, or the loop self-stops — close it with a one-block run summary of exactly four labeled fields, in this order, one per line: `rounds:` / `changes:` / `icebox added:` / `leftovers:`.
+- `rounds:` e.g. `3 run` or `2 of 5 run, stopped after two consecutive thin brainstorms`. `changes:` e.g. `3 commits, 7 files` (no-git: `3 rounds, 7 files`); a reverted round reads `1 failed, reverted`. `icebox added:` count plus short names. `leftovers:` the strongest thread worth a future round.
 
-## Ledger (current format; `check` validates it; omit an empty optional section)
+## Ledger (current format, validated by `check`; omit an empty optional section)
 
 ```markdown
 <!-- mabb-ledger v2 -->
@@ -116,15 +114,15 @@ An incremental product-polish loop. Each round: **brainstorm → pick ONE small 
 ## Next round
 - steer toward speed; leave the CLI contract alone while PR 48 is open
 
-## Icebox (too big for one round; delete only when fully landed)
+## Icebox (too big for one round)
 - IB-1 (speed) a board flip re-renders everything; needs a diff — M
 
 ## Lenses used
 - #1: first-time user, picky daily user, auditor
 ```
 
-Beyond the template, `check` enforces: seed and lens names as listed below, their parenthetical optional; angle and evidence ≤ 80 characters, files ≤ 120, backlog ideas ≤ 120, icebox ideas ≤ 160, the next-round line ≤ 200.
-Also: every list comma-separated (more than four files: list three, then `+N`); one bullet each in `Dimensions touched`, `Next round` and `Lenses used`; 12,000 bytes in total.
+Beyond the template, `check` enforces: seed and lens names as listed below, their parenthetical optional; angle and evidence ≤ 80 characters, files ≤ 120, archive lines ≤ 100 (a range's note ≤ 80), backlog ideas ≤ 120, icebox ideas ≤ 160, the next-round line ≤ 200.
+Also: every list comma-separated (more than four files: list three, or fewer to fit, then `+N`, no comma before it: `a, b, c +2`); one bullet each in `Dimensions touched`, `Next round` and `Lenses used`; 12,000 bytes in total.
 
 ## Lens pool
 
@@ -144,8 +142,8 @@ Free-form candidates that fit no seed are welcome — seeds steer coverage, they
 - Pure reformatting / renames never count as a round.
 - Every round must answer: **who feels this bit of better?**
 - No unbounded loops: N rounds or an explicit "keep going" only.
-- The skill text stays lean: the repo's contract test caps it at 16,000 characters and 400 per line (frontmatter excepted). An addition pays for itself — distill or merge existing lines in the same commit, or it waits in the Icebox.
+- The skill text stays lean: a contract test caps it at 16,000 characters and 400 per line (frontmatter excepted). An addition pays for itself — distill or merge existing lines in the same commit, or it waits in the Icebox.
 
 ## Trial
 
-Suggested first prompt: *对 /path/to/repo 跑 2 轮 make it a bit better*, or in English *run 2 rounds of make it a bit better on /path/to/repo* — expect up to two brainstormed, small, verified, committed improvements and a ledger row per round (self-stop or a reverted round yields fewer).
+Suggested first prompt: *run 2 rounds of make it a bit better on /path/to/repo* (or *对 /path/to/repo 跑 2 轮 make it a bit better*) — expect up to two brainstormed, small, verified, committed improvements and a ledger row per round (self-stop or a reverted round yields fewer).

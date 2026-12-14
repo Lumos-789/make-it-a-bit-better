@@ -139,6 +139,29 @@ test("commit cell accepts lost, no-git and a v1 hash; an overflow count is parse
   assert.deepEqual(result.findings, []);
   assert.deepEqual(result.rows[0].files, ["docs/a.md", "docs/b.md", "docs/c.md"]);
   assert.equal(result.rows[0].overflow, 2);
+  clean(ledger({ rows: [row(1, { files: "docs/a.md, docs/b.md +3" })] }));
+});
+
+test("an overflow count names files left out, and every listed file is named once", () => {
+  only(ledger({ rows: [row(1, { files: "src/a.py, src/b.py, src/c.py +0" })] }), /row #1: "\+0" leaves no file out — list every file, or write how many are left out/);
+  only(ledger({ rows: [row(1, { files: "src/a.py, src/a.py" })] }), /row #1: files lists a file twice/);
+  only(ledger({ rows: [row(1, { files: "src/a.py, , src/b.py" })] }), /row #1: files has an empty item/);
+  only(ledger({ rows: [row(1, { files: "src/a.py, src/b.py, src/c.py, +2" })] }), /row #1: files has an empty item/);
+});
+
+test("a date must be a real calendar day, in the table and in the Archive", () => {
+  const ten = Array.from({ length: 10 }, (_, index) => row(index + 3));
+  const archive = ["- #1 2026-11-03 error messages & failure paths: ledger template", "- #2 2026-11-03 microcopy"];
+  const lenses = "- #12: auditor, accessibility user, automation/script caller";
+  const unreal = (date) => `date must be a real calendar date, got "${date}"`;
+  for (const date of ["2026-99-99", "2026-13-01", "2026-11-00", "2026-11-32", "2026-02-30", "2026-04-31", "2026-02-29", "0000-01-01"]) {
+    only(ledger({ rows: [row(1, { date })] }), new RegExp(`row #1: ${unreal(date)}`));
+  }
+  for (const date of ["2024-02-29", "2000-02-29", "2026-12-14"]) clean(ledger({ rows: [row(1, { date })] }));
+  only(ledger({ rows: ten, archive: [`- #1 2026-99-99 error messages & failure paths: ledger template`, archive[1]], lenses }), /Archive #1: date must be a real calendar date, got "2026-99-99"/);
+  only(ledger({ rows: ten, archive: ["- #1..#2 2026-99-99..2026-11-04: ledger template"], lenses }), /Archive range #1..#2: date must be a real calendar date, got "2026-99-99"/);
+  only(ledger({ rows: ten, archive: ["- #1..#2 2026-11-03..2026-11-32: ledger template"], lenses }), /Archive range #1..#2: date must be a real calendar date, got "2026-11-32"/);
+  clean(ledger({ rows: ten, archive, lenses }));
 });
 
 test("round numbers run 1..N without gaps or repeats", () => {

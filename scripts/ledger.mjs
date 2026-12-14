@@ -22,6 +22,7 @@ const USAGE = `usage:
   node scripts/ledger.mjs backup --target <dir | file> --round <N> -- <file...>
   node scripts/ledger.mjs fail   --target <dir | file> --round <N>
 exit codes: 0 pass, 1 findings to repair, 2 misuse, 3 legacy ledger, 4 gate (stop)`;
+const OPTIONS = { check: ["--target", "--no-git"], backup: ["--target", "--round", "--"], fail: ["--target", "--round"] };
 const HASH = /^[0-9a-f]{7,40}$/;
 const ROUND_IN_SUBJECT = /^(?:mabb #(\d+)(?!\d)|[a-z]+(?:\([^)]*\))?[:!] mabb #(\d+)(?!\d))/;
 const ROUND_SUBJECT_GREP = "^mabb #[0-9]+|^[a-z]+(\\([^)]*\\))?[:!] mabb #[0-9]+";
@@ -34,10 +35,12 @@ function die(message) {
 }
 
 function parseArgs(argv) {
-  const options = { command: null, target: null, noGit: false, round: null, files: [] };
-  options.command = argv[0];
-  if (!options.command) die(`missing command\n${USAGE}`);
-  const rest = argv.slice(1);
+  const [command, ...rest] = argv;
+  if (!command) die(`missing command\n${USAGE}`);
+  const allowed = OPTIONS[command];
+  if (!allowed) die(`unknown command "${command}"\n${USAGE}`);
+  const refuse = (what) => die(`${command} takes no ${what}\n${USAGE}`);
+  const options = { command, target: null, noGit: false, round: null, files: [] };
   const positional = [];
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
@@ -46,10 +49,12 @@ function parseArgs(argv) {
       break;
     }
     if (arg === "--no-git") {
+      if (!allowed.includes(arg)) refuse(arg);
       options.noGit = true;
       continue;
     }
     if (arg === "--target" || arg === "--round") {
+      if (!allowed.includes(arg)) refuse(arg);
       const value = rest[index + 1];
       if (value === undefined || value.startsWith("--")) die(`${arg} needs a value\n${USAGE}`);
       options[arg.slice(2)] = value;
@@ -59,6 +64,7 @@ function parseArgs(argv) {
     if (arg.startsWith("-")) die(`unknown option ${arg}\n${USAGE}`);
     positional.push(arg);
   }
+  if (positional.length && !allowed.includes("--")) refuse(`file arguments (${positional.join(", ")})`);
   options.files = positional;
   return options;
 }
@@ -70,14 +76,19 @@ function loadVocab() {
   return parseSkillVocab(readFileSync(path.join(skillsDir, skills[0], "SKILL.md"), "utf8"));
 }
 
-function resolveTargetDir(target, noGit) {
+function resolveTargetDir(target, { noGit, allowMissing = false }) {
   if (!target) die(`--target is required\n${USAGE}`);
-  if (!existsSync(target)) die(`target not found: ${target}`);
+  if (!existsSync(target)) {
+    const parent = path.dirname(path.resolve(target));
+    const stats = allowMissing ? lstat(parent) : null;
+    if (!stats?.isDirectory()) die(`target not found: ${target}`);
+    return { dir: parent, missing: target };
+  }
   if (statSync(target).isFile()) {
     if (!noGit) die(`git mode takes the repository root directory, got the file ${target} — a single file is no-git mode`);
-    return path.dirname(path.resolve(target));
+    return { dir: path.dirname(path.resolve(target)), missing: null };
   }
-  return path.resolve(target);
+  return { dir: path.resolve(target), missing: null };
 }
 
 function git(dir, args) {
@@ -165,9 +176,17 @@ function gitFindings(dir, result, byRound, reachable) {
     const changed = new Set(git(dir, ["-c", "core.quotePath=false", "show", "--name-only", "--format=", found.hash]).stdout.split("\n").filter(Boolean));
     const stray = row.files.filter((file) => !changed.has(file));
     if (stray.length) findings.push(`row #${row.n}: not in commit ${short(row.commit)}: ${stray.join(", ")}`);
+    else if (changed.size !== row.files.length + row.overflow) {
+      findings.push(
+        `row #${row.n}: files stands for ${row.files.length + row.overflow} file${row.files.length + row.overflow === 1 ? "" : "s"}, but commit ${short(row.commit)} changed ${changed.size} — list what the commit changed; more than four: list three, then \` +N\``,
+      );
+    }
     if (row.failed) {
-      if (!revert) findings.push(`row #${row.n} is "failed, reverted" but there is no \`mabb #${row.n}: revert\` commit — the red change may still be in the tree`);
-      else if (!revert.hash.startsWith(row.commit)) findings.push(`row #${row.n} is "failed, reverted" and must cite the revert commit ${short(revert.hash)}, not ${short(row.commit)}`);
+      if (!revert) {
+        findings.push(
+          `row #${row.n} is "failed, reverted" but there is no \`mabb #${row.n}: revert\` commit — the red change may still be in the tree; a revert committed with a plain \`git revert\` carries a \`Revert "…"\` subject instead: reword it to \`mabb #${row.n}: revert\``,
+        );
+      } else if (!revert.hash.startsWith(row.commit)) findings.push(`row #${row.n} is "failed, reverted" and must cite the revert commit ${short(revert.hash)}, not ${short(row.commit)}`);
     } else if (revert) {
       findings.push(
         `row #${row.n}: round #${row.n} was reverted (${short(revert.hash)} "${revert.subject}") but the row does not say "failed, reverted" — a reverted round never landed: write the angle as \`failed, reverted — <angle>\` and cite the revert commit`,
@@ -237,7 +256,8 @@ function readLedger(dir) {
 }
 
 function check({ target, noGit }) {
-  const dir = resolveTargetDir(target, noGit);
+  const { dir, missing } = resolveTargetDir(target, { noGit, allowMissing: noGit });
+  if (missing) console.log(`ledger: target not found: ${missing} — its folder ${dir} is used instead`);
   if (!noGit) {
     const rootFindings = requireRepoRoot(dir);
     if (rootFindings.length) {
@@ -299,13 +319,19 @@ function stateDir(dir, name) {
   return path.join(dir, ".agents", "mabb", name);
 }
 
-function relativeInside(dir, input) {
+function inside(dir, input) {
   const rel = path.relative(dir, path.resolve(dir, input));
-  if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) die(`backup: ${input} is not inside the target directory`);
+  if (!rel || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return { refused: "is not inside the target directory" };
   const normalized = rel.split(path.sep).join("/");
   const lower = normalized.toLowerCase();
-  if (lower === ".agents/mabb" || lower.startsWith(".agents/mabb/")) die(`backup: ${input} is mabb's own state, not a round's file`);
-  return normalized;
+  if (lower === ".agents/mabb" || lower.startsWith(".agents/mabb/")) return { refused: "is mabb's own state, not a round's file" };
+  return { rel: normalized };
+}
+
+function relativeInside(dir, input) {
+  const verdict = inside(dir, input);
+  if (verdict.refused) die(`backup: ${input} ${verdict.refused}`);
+  return verdict.rel;
 }
 
 function lstat(file) {
@@ -314,6 +340,24 @@ function lstat(file) {
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
+  }
+}
+
+function symlinkBelow(root, target) {
+  let current = root;
+  for (const part of path.relative(root, target).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    const stats = lstat(current);
+    if (!stats) return null;
+    if (stats.isSymbolicLink()) return current;
+  }
+  return null;
+}
+
+function requireRealState(dir, command, ...targets) {
+  for (const target of targets) {
+    const link = symlinkBelow(dir, target);
+    if (link) die(`${command}: ${path.relative(dir, link)} is a symlink — mabb keeps its state in a real directory inside the target, never through a link`);
   }
 }
 
@@ -347,7 +391,7 @@ function freeFailedDir(failedRoot, n) {
   }
 }
 
-function readManifest(backupDir) {
+function readManifest(dir, backupDir) {
   const manifestPath = path.join(backupDir, "manifest.json");
   if (!existsSync(manifestPath)) return null;
   let manifest;
@@ -363,15 +407,22 @@ function readManifest(backupDir) {
     Array.isArray(manifest.files) &&
     manifest.files.every((entry) => entry && typeof entry.path === "string" && typeof entry.existed === "boolean");
   if (!shaped) die(`backup manifest is malformed (${manifestPath}) — remove .agents/mabb/backup and back the round's files up again before editing`);
+  for (const entry of manifest.files) {
+    if (inside(dir, entry.path).refused) {
+      die(`backup manifest names a path no round may touch: ${entry.path} (${manifestPath}) — remove .agents/mabb/backup and back the round's files up again before editing`);
+    }
+  }
   return manifest;
 }
 
 function backup({ target, round, files }) {
-  const dir = resolveTargetDir(target, true);
+  const { dir } = resolveTargetDir(target, { noGit: true });
   const n = parseRound(round);
   if (!files.length) die(`backup needs at least one file after "--"\n${USAGE}`);
   const backupDir = stateDir(dir, "backup");
-  const existing = readManifest(backupDir);
+  const manifestPath = path.join(backupDir, "manifest.json");
+  requireRealState(dir, "backup", manifestPath);
+  const existing = readManifest(dir, backupDir);
   if (existing && existing.round !== n) rmSync(backupDir, { recursive: true, force: true });
   const manifest = existing && existing.round === n ? existing : { round: n, files: [] };
   const known = new Set(manifest.files.map((entry) => entry.path));
@@ -383,39 +434,59 @@ function backup({ target, round, files }) {
     );
   }
   const filesRoot = path.join(backupDir, "files");
-  for (const rel of requested.filter((item) => !known.has(item))) {
+  const fresh = requested.filter((item) => !known.has(item));
+  for (const rel of fresh) {
+    const link = symlinkBelow(dir, path.join(dir, rel));
+    if (!link) continue;
+    const through = path.relative(dir, link);
+    die(
+      link === path.join(dir, rel)
+        ? `backup: ${rel} is a symlink — no-git mode does not back symlinks up; polish the real file instead`
+        : `backup: ${rel} is behind the symlink ${through} — no-git mode does not back up through one; polish the real file instead`,
+    );
+  }
+  requireRealState(dir, "backup", ...fresh.map((rel) => path.join(filesRoot, rel)));
+  for (const rel of fresh) {
     const source = path.join(dir, rel);
     const stats = lstat(source);
     if (stats) {
-      if (stats.isSymbolicLink()) die(`backup: ${rel} is a symlink — no-git mode does not back symlinks up; polish the real file instead`);
       if (!stats.isFile()) die(`backup: ${rel} is not a regular file`);
       copyInto(filesRoot, rel, source);
     }
     manifest.files.push({ path: rel, existed: Boolean(stats) });
   }
   mkdirSync(backupDir, { recursive: true });
-  writeFileSync(path.join(backupDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   const listed = manifest.files.map((entry) => (entry.existed ? entry.path : `${entry.path} (new)`)).join(", ");
   console.log(`backup: round ${n} — ${listed}`);
   return EXIT.pass;
 }
 
 function fail({ target, round }) {
-  const dir = resolveTargetDir(target, true);
+  const location = resolveTargetDir(target, { noGit: true, allowMissing: true });
+  const { dir } = location;
   const n = parseRound(round);
   const backupDir = stateDir(dir, "backup");
-  const manifest = readManifest(backupDir);
+  requireRealState(dir, "fail", path.join(backupDir, "manifest.json"));
+  const manifest = readManifest(dir, backupDir);
   if (!manifest) die(`no backup to fail — run backup before the round's first edit`);
   if (manifest.round !== n) die(`the backup is for round ${manifest.round}, not ${n}`);
   const failedDir = freeFailedDir(stateDir(dir, "failed"), n);
   for (const entry of manifest.files) {
     const current = path.join(dir, entry.path);
+    const before = path.join(backupDir, "files", entry.path);
     const stats = lstat(current);
     if (stats && !stats.isFile()) {
       const became = `fail: ${entry.path} became a ${stats.isSymbolicLink() ? "symlink" : "directory"} during round ${n}`;
-      die(entry.existed ? `${became} — restore it by hand from ${path.join(backupDir, "files", entry.path)}` : `${became} — it did not exist before this round: delete it by hand`);
+      die(entry.existed ? `${became} — restore it by hand from ${before}` : `${became} — it did not exist before this round: delete it by hand`);
     }
-    if (entry.existed && !existsSync(path.join(backupDir, "files", entry.path))) die(`backup copy of ${entry.path} is missing — cannot restore it`);
+    if (entry.existed && !existsSync(before)) die(`backup copy of ${entry.path} is missing — cannot restore it`);
+    const through = symlinkBelow(dir, path.dirname(current));
+    if (through) {
+      const behind = `fail: ${entry.path} is behind the symlink ${path.relative(dir, through)}`;
+      die(entry.existed ? `${behind} — restore it by hand from ${before}` : `${behind} — it did not exist before this round: delete it by hand`);
+    }
+    requireRealState(dir, "fail", path.join(failedDir, "before", entry.path), path.join(failedDir, "after", entry.path), ...(entry.existed ? [before] : []));
   }
   for (const entry of manifest.files) {
     const current = path.join(dir, entry.path);
@@ -432,6 +503,7 @@ function fail({ target, round }) {
     cpSync(before, current);
   }
   rmSync(backupDir, { recursive: true, force: true });
+  if (location.missing) console.log(`fail: target not found: ${location.missing} — its folder ${dir} is used instead`);
   console.log(`fail: round ${n} reverted — before/after copies kept in ${path.relative(dir, failedDir)}/`);
   return EXIT.pass;
 }
@@ -440,8 +512,7 @@ function main() {
   const options = parseArgs(process.argv.slice(2));
   if (options.command === "check") return check(options);
   if (options.command === "backup") return backup(options);
-  if (options.command === "fail") return fail(options);
-  die(`unknown command "${options.command}"\n${USAGE}`);
+  return fail(options);
 }
 
 try {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -68,6 +68,29 @@ test("backup and fail work on a single-file target", (t) => {
   write(file, "# entry\n\nchanged\n");
   assert.equal(fail(file, 1).code, 0);
   assert.equal(read(file), "# entry\n");
+});
+
+test("fail still restores a single-file target that the round deleted or renamed", (t) => {
+  const dir = scratch(t);
+  const file = path.join(dir, "AGENTS.md");
+  const gone = `fail: target not found: ${file} — its folder ${dir} is used instead`;
+  write(file, "# entry\n");
+  assert.equal(backup(file, 1, "AGENTS.md").code, 0);
+  rmSync(file);
+  const deleted = fail(file, 1);
+  assert.equal(deleted.code, 0, deleted.err);
+  assert.deepEqual(deleted.out.split("\n").slice(0, 2), [gone, "fail: round 1 reverted — before/after copies kept in .agents/mabb/failed/1/"]);
+  assert.equal(read(file), "# entry\n");
+  assert.equal(backup(file, 2, "AGENTS.md").code, 0);
+  renameSync(file, path.join(dir, "CLAUDE.md"));
+  const renamed = fail(file, 2);
+  assert.equal(renamed.code, 0, renamed.err);
+  assert.match(renamed.out, new RegExp(`^${gone.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\nfail: round 2 reverted`));
+  assert.equal(read(file), "# entry\n");
+  const missing = path.join(dir, "gone.md");
+  assert.match(backup(missing, 3, "gone.md").err, /ledger: target not found: /);
+  assert.match(run("fail", "--target", missing, "--round", "3").err, /ledger: no backup to fail — run backup before the round's first edit/);
+  assert.match(run("fail", "--target", path.join(dir, "nowhere", "gone.md"), "--round", "3").err, /ledger: target not found: /);
 });
 
 test("backup: the files of a round are declared once", (t) => {
@@ -144,6 +167,91 @@ test("backup: symlinks, folders and mabb's own state are refused; dotted names a
   assert.equal(backup(dir, 7, dir).code, 2);
   const allowed = backup(dir, 8, "notes/..hidden", ".agents/other.md");
   assert.equal(allowed.code, 0, allowed.err);
+});
+
+test("backup and fail: a file behind a symlink is refused, so nothing is copied from or restored outside the target", (t) => {
+  const root = scratch(t);
+  const dir = path.join(root, "dir");
+  mkdirSync(dir);
+  const outside = path.join(root, "outside");
+  write(path.join(outside, "secret.txt"), "OUTSIDE-BEFORE\n");
+  symlinkSync(outside, path.join(dir, "link"));
+  symlinkSync(".agents/mabb", path.join(dir, "alias"));
+  const behind = backup(dir, 1, "link/secret.txt");
+  assert.equal(behind.code, 2);
+  assert.match(behind.err, /ledger: backup: link\/secret\.txt is behind the symlink link — no-git mode does not back up through one; polish the real file instead/);
+  const alias = backup(dir, 1, "alias/ledger.md");
+  assert.equal(alias.code, 2);
+  assert.match(alias.err, /ledger: backup: alias\/ledger\.md is behind the symlink alias — no-git mode does not back up through one; polish the real file instead/);
+  assert.equal(existsSync(state(dir, "backup")), false);
+  write(state(dir, "backup", "manifest.json"), JSON.stringify({ round: 1, files: [{ path: "link/secret.txt", existed: true }] }));
+  write(state(dir, "backup", "files", "link", "secret.txt"), "OUTSIDE-BEFORE\n");
+  write(path.join(outside, "secret.txt"), "EDITED\n");
+  const escaped = fail(dir, 1);
+  assert.equal(escaped.code, 2);
+  assert.match(escaped.err, /ledger: fail: link\/secret\.txt is behind the symlink link — restore it by hand from .*\.agents\/mabb\/backup\/files\/link\/secret\.txt/);
+  assert.equal(read(path.join(outside, "secret.txt")), "EDITED\n");
+  assert.equal(existsSync(state(dir, "failed")), false);
+  assert.equal(existsSync(state(dir, "backup")), true);
+});
+
+test("a backup manifest naming a path outside the target, or mabb's own state, is refused by both commands", (t) => {
+  const root = scratch(t);
+  const dir = path.join(root, "dir");
+  mkdirSync(dir);
+  write(path.join(dir, "a.txt"), "a\n");
+  for (const [listed, copy] of [
+    ["../evil/pwn.txt", ["evil", "pwn.txt"]],
+    [".agents/mabb/backup/files/pwn.txt", ["files", "pwn.txt"]],
+  ]) {
+    write(state(dir, "backup", ...copy), "PWNED\n");
+    write(state(dir, "backup", "manifest.json"), JSON.stringify({ round: 1, files: [{ path: listed, existed: true }] }));
+    const refused = `ledger: backup manifest names a path no round may touch: ${listed} (`;
+    const failed = fail(dir, 1);
+    assert.equal(failed.code, 2, listed);
+    assert.ok(failed.err.startsWith(refused), failed.err);
+    assert.match(failed.err, / — remove \.agents\/mabb\/backup and back the round's files up again before editing/);
+    const backed = backup(dir, 1, "a.txt");
+    assert.equal(backed.code, 2, listed);
+    assert.ok(backed.err.startsWith(refused), backed.err);
+  }
+  assert.equal(existsSync(path.join(root, "evil")), false);
+});
+
+test("backup and fail refuse mabb's state when a symlink stands in its way", (t) => {
+  const dir = scratch(t);
+  const elsewhere = `${dir}-elsewhere`;
+  mkdirSync(elsewhere);
+  t.after(() => rmSync(elsewhere, { recursive: true, force: true }));
+  const rule = "is a symlink — mabb keeps its state in a real directory inside the target, never through a link";
+  write(path.join(dir, "a.txt"), "a\n");
+  mkdirSync(path.join(dir, ".agents"));
+  symlinkSync(elsewhere, path.join(dir, ".agents", "mabb"));
+  const linked = backup(dir, 1, "a.txt");
+  assert.equal(linked.code, 2);
+  assert.match(linked.err, new RegExp(`ledger: backup: \\.agents/mabb ${rule}`));
+  assert.deepEqual(readdirSync(elsewhere), []);
+  rmSync(path.join(dir, ".agents", "mabb"));
+  assert.equal(backup(dir, 1, "a.txt").code, 0);
+  write(path.join(dir, "a.txt"), "edited\n");
+  rmSync(state(dir, "backup", "files", "a.txt"));
+  symlinkSync(path.join(dir, "a.txt"), state(dir, "backup", "files", "a.txt"));
+  const source = fail(dir, 1);
+  assert.equal(source.code, 2);
+  assert.match(source.err, new RegExp(`ledger: fail: \\.agents/mabb/backup/files/a\\.txt ${rule}`));
+  assert.equal(read(path.join(dir, "a.txt")), "edited\n");
+  assert.equal(existsSync(state(dir, "failed")), false);
+  rmSync(state(dir, "backup", "files", "a.txt"));
+  assert.equal(read(path.join(dir, "a.txt")), "edited\n");
+  write(state(dir, "backup", "files", "a.txt"), "a\n");
+  mkdirSync(state(dir, "failed"));
+  symlinkSync("nowhere", state(dir, "failed", "1"));
+  const destination = fail(dir, 1);
+  assert.equal(destination.code, 2);
+  assert.match(destination.err, new RegExp(`ledger: fail: \\.agents/mabb/failed/1 ${rule}`));
+  assert.equal(read(path.join(dir, "a.txt")), "edited\n");
+  assert.equal(existsSync(state(dir, "backup")), true);
+  assert.deepEqual(readdirSync(elsewhere), []);
 });
 
 test("backup and fail: every mismatch fails loud", (t) => {

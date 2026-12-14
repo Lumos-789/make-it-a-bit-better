@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.4.1 (2026-12-14)
+
+Checker and protocol fixes from a review of 0.4.0. no-git mode can no
+longer read or write outside its target, three checks close (a single
+file target that disappeared, a files count that did not add up, and an
+impossible calendar date), and the skill text states the failed-round
+revert command and the limits the checker enforces. Exit codes and the
+ledger format are unchanged.
+
+- **no-git containment is checked by path, not by string.** `backup` and
+  `fail` decided whether a path was inside the target with a textual
+  relative check, so a symlinked folder inside the target could copy an
+  outside file in or overwrite it on fail, and a backup manifest could
+  name `../` and write outside the directory. Every component from the
+  target down is now checked: a symlink on the way to a round file — or
+  in mabb's own state under `.agents/mabb` — is refused before anything
+  is read or written, and each path in a backup manifest must still be an
+  ordinary path inside the target that is not mabb's state.
+- **A single-file target that vanished can still be failed.** `fail` (and
+  no-git `check`) treated a missing target as an error, so deleting or
+  renaming the one file a round was polishing blocked the rollback even
+  though the backup and manifest sat next to it. Both now fall back to
+  the target's parent folder when that is a directory and print which
+  folder they used; `backup` still requires the target to exist.
+- **A files cell's `+N` must add up.** The overflow count was parsed and
+  never checked, so a row could claim any leftover number (even `+0`) and
+  still pass. `check` now requires the listed files plus `+N` to equal
+  the number of files the commit changed, and the format rejects `+0`,
+  duplicate paths and empty items.
+- **Failed rounds give the exact revert command.** The skill asked for a
+  second `mabb #N: revert` commit without showing how, and a plain
+  `git revert` produces `Revert "mabb #N: …"` — a subject `check` does
+  not count. The skill now carries
+  `git revert --no-commit <round hash> && git commit -m "mabb #N: revert"`,
+  and the finding for a plain revert names the subject to reword it to.
+- **Each command refuses options that are not its own.** `check` silently
+  ignored `--round` and stray file arguments, and `fail` and `backup`
+  accepted flags they never used. Unknown or misplaced options now exit 2
+  with the usage text before doing any work.
+- **Dates must be real calendar days.** Format checking only matched the
+  YYYY-MM-DD shape, so `2026-99-99` or `2026-02-30` passed. Table rows
+  and both ends of an Archive range are now checked by calendar round
+  trip.
+- **Skill text matches the checker.** The enforced caps now list Archive
+  lines (100 characters, a range's note 80), the files overflow rule
+  includes "or fewer to fit" and the comma-free `a, b, c +2` example, and
+  repeat failures are named (`failed/N`, `N-2`, …). The file is 15,495
+  characters, and a contract test keeps 400 characters of headroom under
+  the 16,000 cap.
+- **Tests** — `npm test`, 95 of them (was 83): 31 on the ledger format,
+  47 on the helper (31 `check`, 16 `backup`/`fail`), 17 contract tests.
+  Each fix above carries a regression test.
+
 ## 0.4.0
 
 Checker and protocol fixes from a review of 0.3.0. One check got stricter

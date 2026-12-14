@@ -87,9 +87,9 @@ Expect: a ledger row per round and up to N committed small improvements — *up 
 
 This section keeps the two most recent entries; the full history lives in [CHANGELOG.md](CHANGELOG.md).
 
-**0.4.0** — Checker fixes from a review: it no longer crashes on repositories with tens of thousands of commits, and reports an unexpected error as exit 4 instead of a stack trace; a reverted round can no longer be recorded as landed, and after a history rewrite the hint names the right commit. Skill text works from a CRLF checkout, no-git mode can fail the same round twice, the team-repo rule now comes before the first commit, and the legacy-ledger conversion guidance states the checker's own caps and where each row's `files` come from.
+**0.4.1** — no-git backup and fail refuse symlinks, manifest paths outside the target and mabb's own state, so a round can no longer read or write past its folder; a single-file target deleted or renamed during a round can still be failed; a row's files count (including `+N`) must match its commit and dates must be real calendar days; each command rejects options that are not its own; and the skill gives the exact `git revert --no-commit` command for a failed round, explains repeat-failure folders, and lists the Archive caps.
 
-**0.3.0** — The ledger grows a backlog (good small candidates get a ranked home and can no longer starve) and a checker that validates it every round, including whether each row's commit still exists. Gates tightened: other people's uncommitted changes are never staged, a shared `.agents/` is no longer ignored wholesale, a pre-existing red check is not blamed on the round. Plus an opt-in no-git mode, the `mabb` trigger word, tests, and a leaner README.
+**0.4.0** — Checker fixes from a review: it no longer crashes on repositories with tens of thousands of commits, and reports an unexpected error as exit 4 instead of a stack trace; a reverted round can no longer be recorded as landed, and after a history rewrite the hint names the right commit. Skill text works from a CRLF checkout, no-git mode can fail the same round twice, the team-repo rule now comes before the first commit, and the legacy-ledger conversion guidance states the checker's own caps and where each row's `files` come from.
 
 ## License
 
