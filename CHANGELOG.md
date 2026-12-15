@@ -2,12 +2,11 @@
 
 ## 0.4.1 (2026-12-14)
 
-Checker and protocol fixes from a review of 0.4.0. no-git mode can no
-longer read or write outside its target, three checks close (a single
-file target that disappeared, a files count that did not add up, and an
-impossible calendar date), and the skill text states the failed-round
-revert command and the limits the checker enforces. Exit codes and the
-ledger format are unchanged.
+no-git mode can no longer read or write outside its target, three checks
+close (a single file target that disappeared, a files count that did not add
+up, and an impossible calendar date), and the skill text states the
+failed-round revert command and the limits the checker enforces. Exit codes
+and the ledger format are unchanged.
 
 - **no-git containment is checked by path, not by string.** `backup` and
   `fail` decided whether a path was inside the target with a textual
@@ -49,16 +48,12 @@ ledger format are unchanged.
   repeat failures are named (`failed/N`, `N-2`, …). The file is 15,495
   characters, and a contract test keeps 400 characters of headroom under
   the 16,000 cap.
-- **Tests** — `npm test`, 95 of them (was 83): 31 on the ledger format,
-  47 on the helper (31 `check`, 16 `backup`/`fail`), 17 contract tests.
-  Each fix above carries a regression test.
 
 ## 0.4.0
 
-Checker and protocol fixes from a review of 0.3.0. One check got stricter
-(a reverted round recorded as landed) and one more lenient (a remainder
-marker on an archived slice); three crashes are gone. The exit-code set
-and the ledger format are unchanged.
+One check got stricter (a reverted round recorded as landed) and one more
+lenient (a remainder marker on an archived slice); three crashes are gone.
+The exit-code set and the ledger format are unchanged.
 
 - **No crash on large repositories.** Git output was read into Node's
   default 1 MiB buffer. From 25,576 commits on, `rev-list --all`
@@ -84,10 +79,8 @@ and the ledger format are unchanged.
 - **After a history rewrite, the hint names the right commit.** The
   "now lives at" hint dropped revert commits even for a failed row,
   which must cite the revert, and counted `mabb #N: ledger` commits as
-  the round — a team tracking its ledger was told to write `lost`, then
-  told to put the hash back. A failed row is pointed at the new revert
-  commit; any other row at the round commit that is neither a revert nor
-  a ledger commit.
+  the round. A failed row is pointed at the new revert commit; any other
+  row at the round commit that is neither a revert nor a ledger commit.
 - **no-git: a round can fail more than once.** `fail` refused whenever
   `.agents/mabb/failed/N/` existed, so a round reopened after a late
   file was refused could not be failed again and its red changes stayed
@@ -96,7 +89,7 @@ and the ledger format are unchanged.
   (`failed/N`, `failed/N-2`, …) and never overwrites an earlier one; on a
   rerun a file that is already back to its original gets no "after"
   copy. A new file that turned into a folder or a symlink is told to be
-  deleted by hand — it never had a backup copy to restore from.
+  deleted by hand.
 - **Skill order: the team-repo rule comes before the first commit.** It
   used to sit after "Ledger privacy", whose ignore-line commit is the
   first commit a run can make, so a team repository got
@@ -107,31 +100,17 @@ and the ledger format are unchanged.
   `how:` line said to keep dimension, angle and evidence as written;
   following it produced a ledger the same `check` rejects (non-seed
   dimensions, cells over 80 characters). The line now states the caps it
-  enforces, taken from the validator's own limits, how older rows fold
-  into `Archive`, and what a failed v1 row becomes. It also says where
-  `files` come from: a v1 `change` cell is prose, so copying it into a
-  row that keeps its hash — the usual state of a repository whose history
-  was never rewritten — was rejected as `not in commit`. A row that keeps
-  its hash (`v1 <hash>` included) takes its files from that commit with
-  the command `check` itself uses, so a path outside ASCII comes out as
-  written; more than four files, or paths too long to fit, end in ` +N`.
-  A `lost` row keeps the old change text.
+  enforces, how older rows fold into `Archive`, and what a failed v1 row
+  becomes. It also says where `files` come from: a row that keeps its
+  hash (`v1 <hash>` included) takes its files from that commit; more than
+  four files, or paths too long to fit, end in ` +N`. A `lost` row keeps
+  the old change text.
 - **A remainder marker survives archiving.** Folding a `[slices IB-n]`
   row into `Archive`, as the skill requires once over budget, made the
   checker reject the entry's `— remainder after #N` marker. A marker
   whose round is archived and that no full row slices anymore is
   accepted; one pointing at a round that does not exist, or left behind
   by a later slice, is still reported.
-- **Tests** — `npm test`, 83 of them (was 69): 29 on the ledger format,
-  38 on the helper (26 `check`, 12 `backup`/`fail`), 16 contract tests.
-  Each fix above carries a test that was red before it. The
-  legacy-conversion test converts rows whose commits are still in the
-  repository — kept as `v1 <hash>` too, with a path outside ASCII and a
-  five-file commit — and not only lost ones. Two enforced rules that had
-  no test of their own are covered as well — a brainstorm that names more
-  pool lenses than the cap allows, and a new round's backup clearing the
-  previous round's copies — and the contract test reads the skill's cell
-  caps from the checker's limits instead of a typed copy of the numbers.
 
 ## 0.3.0
 
@@ -147,8 +126,7 @@ somewhere, and nothing checked.
   fits it, M and L go straight to the Icebox.
 - **Aging**: a backlog entry three or more rounds past its `since` is taken
   this round (the best one; other aged ones are iced or dropped), and aged
-  entries are never dropped by the cap. One docs candidate had been
-  re-proposed and skipped six rounds running.
+  entries are never dropped by the cap.
 - **Ledger validator** — `scripts/ledger.mjs check`, zero dependencies, run
   before every round and after every ledger write. It enforces the format
   (cell caps, section order, ids, seed dimensions, pool lenses, a 12 KB
@@ -159,9 +137,7 @@ somewhere, and nothing checked.
     contain the listed files (non-ASCII paths included); a
     round commit without a row is reported on any branch, and a round whose
     commit was rewritten is pointed at its new hash. A `failed, reverted`
-    row must cite a real `mabb #N: revert` commit. Publishing had squashed
-    three repos' histories and left 44 of 44 ledger commit references
-    unreachable, silently.
+    row must cite a real `mabb #N: revert` commit.
   - a `lost` row is a record, not proof: when its change is gone from the
     tree as well, the check says so and the angle returns to the Backlog,
     so a real rough edge is never blocked as "already done".
@@ -194,9 +170,8 @@ somewhere, and nothing checked.
   once per round, symlinks are refused, and `fail` checks everything before
   it restores anything.
 - **Skill text**: capped by characters (16,000) and line length (400)
-  instead of by lines — the line count had stayed at 117 while lines grew to
-  764 characters. Long bullets split; the ledger's limits are stated in the
-  text, not only in the validator. The `speed` dimension seed is now
+  instead of by lines. Long bullets split; the ledger's limits are stated in
+  the text, not only in the validator. The `speed` dimension seed is now
   `speed (felt and real)`: its comma broke the comma-separated list of
   dimensions touched.
 - **Brainstorm**: lenses are drawn at random from those the previous round
@@ -208,28 +183,18 @@ somewhere, and nothing checked.
 - **README** is a summary again: the seven protocol steps went from 459
   words to about 235 that defer to `SKILL.md` (stated: where the two
   differ, the skill text wins).
-- **Tests** — `npm test`, 69 of them: 26 on the ledger format, 29 on the
-  helper (20 `check`, 9 `backup`/`fail`), 14 contract tests over versions,
-  vocabulary, the ledger template, report fields and the bilingual mirror.
-  This repo had none while five of its previous seven releases were drift
-  fixes.
 - **Codex manifest** (`.codex-plugin/plugin.json`); `engines.node >=18.13`.
 
 ## 0.2.8
 
 - Docs only: the README news section (both languages) now states its window
   in one line — the two most recent entries stay, the full history lives in
-  this file. The rule was real (0.2.2 set "one line of news"; 0.2.7 rolled
-  it to two and 0.2.5 left the window) but lived only in this changelog's
-  wording, so a rolling exit read as a lost entry — 0.2.7's round report
-  even claimed the 0.2.5 line was preserved. The stated window makes the
-  next roll self-explaining.
+  this file.
 
 ## 0.2.7
 
-- README bilingual news had stalled at 0.2.5: both languages now list 0.2.6
-  (the icon round) and this entry, keeping the README one-glance history in
-  step with this file.
+- README bilingual news now lists 0.2.6 (the icon round) and this entry,
+  keeping the README one-glance history in step with this file.
 - The ledger section (both languages) states its boundary in one sentence:
   dedup against old angles, stable `IB-N` ids and the `stalled` overwrite are
   skill-text conventions with no script enforcing them.
@@ -237,42 +202,34 @@ somewhere, and nothing checked.
 ## 0.2.6
 
 - New icon: 1-bit monochrome pixel hammer cracking a rough block into a
-  polished one. Part of the shared pixel family across the six plugins; no
-  code changes.
+  polished one. No code changes.
 
 ## 0.2.5
 
-- SKILL Trial section: the 2-round suggested prompt now expects "up to two"
+- SKILL trial section: the 2-round suggested prompt now expects "up to two"
   committed improvements with a ledger row per round and notes that a
-  self-stop or a reverted round yields fewer — the fixed "two improvements and
-  a ledger with 2 entries" was a promise the protocol itself can break (two
-  consecutive thin brainstorms stop the run with no round row), and it had
-  missed 0.2.4's "up to N" calibration of the README quick start.
+  self-stop or a reverted round yields fewer.
 
 ## 0.2.4
 
-- Quick start: the expectation line after the 5-round example says "up to N
-  committed small improvements" again (both languages) — it had drifted to
-  "up to 3" when the example was added, but each round lands at most one
-  improvement, so N rounds yield at most N (0.2.1 already said "up to N").
-- `.gitignore` drops `build/`, `__pycache__/` and `*.pyc` — template leftovers
-  from the initial commit; this is a pure-JS skill repo with no Python files
-  and no build step.
+- Quick start: the expectation line after the 5-round example says "up to N"
+  committed small improvements again (both languages), since each round lands
+  at most one improvement.
+- `.gitignore` drops `build/`, `__pycache__/` and `*.pyc`.
 
 ## 0.2.3
 
 - README 双语的 DSH 版本要求补上上界，改为 `>=0.2.1-rc.2 <0.3.0`，与
   `package.json` 的 `engines.dsh` 同口径：原文「0.2.1-rc.2 or newer / 或更新」
-  漏了 `<0.3.0` 上限，DSH 0.3.x 用户按文档以为兼容，实际会被安装闸挡下。
+  漏了 `<0.3.0` 上限。
 
 ## 0.2.2
 
 - The repo gate now requires `target` to be the repository root: a directory
   nested inside another repository fails the gate and reports both paths,
   instead of silently committing rounds into the parent repo.
-- This changelog is the single release history: the README keeps one line of
-  news and points here (it had drifted — the README listed 0.2.1/0.2.0/0.1.0
-  while this file only had 0.2.2).
+- This changelog is the single release history: the README keeps a pointer
+  here.
 - `package.json` declares `engines.dsh` and the skill-filesystem peer, so an
   incompatible DSH blocks install and activation instead of failing at runtime.
 
